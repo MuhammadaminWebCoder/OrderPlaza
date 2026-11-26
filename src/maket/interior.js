@@ -28,6 +28,16 @@ const BACK_BAYS = new Set(['2', '3', '6', '7', '9', '10']);
 export const FLANK_WINS = [1.4, 3.5];                 // window centres in a tower flank, from its outer end (the sheets' positions)
 export const EAST_WINS = [-5.75, -3.1, 3.1, 5.75];    // on the east end, either side of the gold strip
 export const WING_WINS = [1.6, 5.1];                         // in the back of the wing, from its west end, either side of the gold strip
+export const TOWER_E9 = [5.8, 6.9];                   // the terrace door in the tower's east wall (9th floor sheet), z from..to
+const TOWER_E9X = -2.75;                               // ...and the line of that wall on the sheet
+// the planters on the 9th-floor terrace, one list for the outside and the cut view so both show the same: along the
+// front and the back every 4.4 m (none in front of the terrace door by the tower), and along the east end
+export function terraceSpots() {
+  const s = [];
+  for (let x = FXT + 1.6; x < FX1 - 0.8; x += 4.4) { if (x > FXT + 3) s.push([x, FZF - 0.6]); s.push([x, FZB + 0.6]); }
+  for (let z = FZB + 3; z < FZF - 2; z += 4.4) s.push([FX1 - 0.6, z]);
+  return s;
+}
 const FSG = 3.5;                                       // west side: wall along the rooms, glass only from here to the street
 // window openings of the facade, so the inside matches the outside
 function windowSpans(key, face, lo, hi, other) {
@@ -56,7 +66,8 @@ function windowSpans(key, face, lo, hi, other) {
     WING_WINS.forEach(c => win(FX0 + c));
   } else if (face === 'right') {
     if (other > FXT + 1) EAST_WINS.forEach(win);
-    else bays(FZB, FZF - FZB, 4);                        // east face of the tower above the main block
+    // east wall of the tower above the main block (sheets 9 and 10): no windows; on the 9th floor the terrace door
+    // (getPlan), on the 10th a plain wall
   } else if (face === 'left') {
     if (other < FX0 + 0.8) glass(Math.max(lo, FSG), hi);                  // wall along the rooms, glass towards the street
   }
@@ -75,10 +86,10 @@ export const ROOF10 = {
 const COL = {
   wall: '#F6F3EE', cap: '#3B4651', sill: '#EDEAE4', step: '#D9D5CE', stepEdge: '#B7B2A9',
   oakL: '#F1E2CB', oak: '#D7B48C', oakD: '#7E5A3E', white: '#F7F6F3', linen: '#F1ECE3', grey: '#9097A0',
-  dark: '#2E343A', black: '#16191C', steel: '#C9CFD4', gold: '#D2A954', green: '#2F5D4A',
+  dark: '#2E343A', black: '#16191C', span: '#3A4757', liftRim: '#8A8177', steel: '#C9CFD4', gold: '#D2A954', green: '#2F5D4A',
   leaf: '#5E9A4C', leaf2: '#78AE5A', glass: '#CFE3EE', mirror: '#E6EEF2',
 };
-const OAKP = '#FFFFFF', STONEP = '#4E5256';
+const OAKP = '#FFFFFF', STONEP = '#4E5256', STONEL = '#E2DCD2';
 const ACCENTS = ['#2F5D4A', '#2A3C5F', '#4A4F57', '#B59A7A', '#355E4C', '#6B4F3A'];
 
 /* ---------- box geometry builder: one bucket per material, world-space UVs, vertex colours ---------- */
@@ -378,10 +389,9 @@ export function getPlan(key) {
   if (BACK_BAYS.has(key)) pushBackBays({ grid, w, ci, cj, rooms, cell });
   if (BACK_BAYS.has(key)) clearWindowPiers({ key, grid, w, h, ci, cj });
   if (BACK_BAYS.has(key)) { dropColumns({ grid, w, h, x0, z0, cell }); squareCorners({ grid, w, h, ci, cj }); straightenWingBack({ grid, w, h, ci, cj }); }
-  // 9th floor, the east wall of the tower: the door to the terrace in a plain wall, no slivers of glass beside it
+  // 9th floor, the east wall of the tower: no slivers of glass in it (its terrace door is opened further down)
   if (key === '9') {
     const T = rooms.find(r => r.type === 'terrace');
-    for (let j = cj(-6.6); j < cj(-5.9); j++) if (grid[j * w + ci(-2.75)] === WIN) grid[j * w + ci(-2.75)] = T.id;
     for (let j = cj(-7.45); j < cj(-7.1); j++) grid[j * w + ci(-2.95)] = WALL;
     for (let j = cj(-5.9); j <= cj(-5.45); j++) for (const x of [-2.95, -2.85, -2.75]) grid[j * w + ci(x)] = WALL;
     // the front corner of the terrace: the room's floor ran past the glass where the column stood; the glass goes on to the
@@ -423,8 +433,9 @@ export function getPlan(key) {
       for (const c of comp) grid[c] = to;
     }
   }
-  // a room opens onto the terrace (or the chiller roof) through one door: the widest gap the sheet leaves in its glass
-  // wall; the other gaps are glazed, so no two doors crowd or swing into each other
+  // a room opens onto the chiller roof through one door: the widest gap the sheet leaves in its glass wall; the other
+  // gaps are glazed, so no two doors crowd or swing into each other. The main block's offices have no doors onto the
+  // terrace, only their windows (terraceFronts): every gap there is closed (the one terrace door is opened below).
   for (const T of rooms.filter(r => r.type === 'terrace' || r.type === 'roof')) {
     const touch = new Map();                                            // room id -> its cells next to the terrace
     for (let k = w; k < w * h - w; k++) {
@@ -443,9 +454,44 @@ export function getPlan(key) {
       const fit = g => g.length >= 7 && g.length <= 16;
       groups.sort((p, q) => (fit(q) - fit(p)) || q.length - p.length);
       const keep = groups[0].slice().sort((p, q) => (p % w) - (q % w) || p - q);
-      const mid = keep.length >> 1, open = new Set(keep.slice(Math.max(0, mid - 6), mid + 6));
+      const mid = keep.length >> 1, open = new Set(T.type === 'terrace' ? [] : keep.slice(Math.max(0, mid - 6), mid + 6));
       for (const g of groups) for (const c of g) if (!open.has(c)) grid[c] = WIN;
     }
+  }
+  // 9th floor: the one way out onto the terrace, from the tower's front office through its east wall, where the sheet
+  // draws 1.1 m of glass (the outside showed it as a half-hidden window)
+  if (key === '9') {
+    const T = rooms.find(r => r.type === 'terrace'), xi = ci(TOWER_E9X), room = grid[cj(6.4) * w + xi - 1];
+    if (T && isRoom(room) && room !== T.id) for (let j = cj(TOWER_E9[0] + 0.05); j <= cj(TOWER_E9[1] + 0.05); j++) grid[j * w + xi] = room;
+  }
+  smoothOfficeWalls(grid, w, h, rooms);
+  if (key === '9') {
+    // the corridor's east end: the double door of the big corner office stands right where the corridor stops and takes
+    // its whole width, side wall to side wall. The sheet drew the end as a 0.3 m wall with two more stubs behind it, so
+    // the door stood in a deep, heavy recess with bits of wall beside it.
+    const hall = grid[cj(0) * w + ci(10)], corner = grid[cj(0) * w + ci(14)], xi = ci(12.45);
+    for (let j = cj(-0.95); j <= cj(1.15); j++) {                        // between the corridor's two side walls
+      for (let i = xi; i <= ci(12.75); i++) if (grid[j * w + i] === WALL || grid[j * w + i] === hall) grid[j * w + i] = corner;
+      if (j === cj(-0.95) || j === cj(1.15)) grid[j * w + xi] = WALL;   // a 0.1 m jamb against each side wall, for the frame
+      for (let i = ci(11.9); i < xi; i++) if (grid[j * w + i] === corner || grid[j * w + i] === WALL) grid[j * w + i] = hall;
+    }
+    if (grid[cj(1.25) * w + xi] === hall) grid[cj(1.25) * w + xi] = WALL;   // the corner with the side wall, closed
+    // the two offices at the corridor's end (905, 908): their floors ran 0.1–0.2 m into the corridor, so their doors
+    // stood out of the corridor walls, 0.3 m deep and 1.4–1.5 m wide. The corridor's walls run straight past them now
+    // and each has a door like every other office: 1.3 m, in the wall's own line.
+    const north = grid[cj(3) * w + ci(11.5)], south = grid[cj(-3) * w + ci(11.5)];
+    for (let i = ci(10.0); i < xi; i++) {
+      for (let j = cj(-1.05); j <= cj(1.25); j++) if (grid[j * w + i] === north || grid[j * w + i] === south) grid[j * w + i] = hall;
+      grid[cj(1.35) * w + i] = i >= ci(10.85) && i < ci(12.15) ? north : WALL;   // 905: its door, 10.8–12.1
+      grid[cj(-1.05) * w + i] = i >= ci(10.85) && i < ci(12.15) ? south : WALL;  // 908: its door, 10.8–12.1
+    }
+    grid[cj(1.25) * w + xi - 1] = WALL;          // the corner by the double door: its side wall meets the corridor's
+    // a strip of glass the sheet draws standing out on the terrace, 0.1 m in front of an office's glass wall, with
+    // terrace floor either side of it: not a wall, the terrace's floor
+    const ter = rooms.find(r => r.type === 'terrace');
+    if (ter) for (let k = w; k < w * h - w; k++)
+      if (grid[k] === WIN && ((grid[k - 1] === ter.id && grid[k + 1] === ter.id) || (grid[k - w] === ter.id && grid[k + w] === ter.id)) &&
+        ![grid[k - 1], grid[k + 1], grid[k - w], grid[k + w]].some(v => isRoom(v) && v !== ter.id)) grid[k] = ter.id;
   }
   // numbers run round the floor anticlockwise seen from above: along the street left to right, back along the rear side
   let next = 0;
@@ -456,10 +502,93 @@ export function getPlan(key) {
   const byId = new Map(rooms.map(r => [r.id, r]));
   const plan = { key, P, w, h, cell, x0, z0, grid, at, ci, cj, rooms, byId };
   plan.cores = planCores(plan);
+  thinWalls(plan);
   ensureDoors(plan);
   if (key === '10') for (let j = cj(-5.75); j <= cj(-4.35); j++) grid[j * w + ci(-17.75)] = WALL;   // the store opens to the office, not the chillers
+  if (key === '10') for (let k = w; k < w * h - w; k++) if (grid[k] === WIN && [grid[k + 1], grid[k - 1], grid[k + w], grid[k - w]].includes(PARAPET)) grid[k] = PARAPET;   // glass bits in the chillers' screen wall
+  if (key === '10') {
+    // the wall between the stair hall and the chiller roof: plain wall either side of the door (the sheet left a 0.5 m
+    // gap open beside it and a sliver of glass at each jamb)
+    const j = cj(1.45);
+    for (let i = ci(-19.75); i <= ci(-17.85); i++) {
+      const open = i >= ci(-19.05) && i < ci(-17.95);                    // the door, 1.1 m
+      if (!open) grid[j * w + i] = WALL;
+      else if (grid[j * w + i] === WIN) grid[j * w + i] = WALL;
+    }
+    // the stair hall's door to the corridor: in the line of the wall between them (x −17.8). The sheet drew the stair
+    // hall's floor 0.3 m on into the corridor there, so the door stood out of the corridor's wall.
+    // the corridor's south wall: between x −10.4 and −9.5 the sheet drew it one line lower, a 0.1 m step in the wall;
+    // it runs straight on in the corridor's line (the office behind gets that line of floor back)
+    { const office = grid[cj(-1.35) * w + ci(-10)], corrH = grid[cj(0) * w + ci(-12)];
+      for (let i = ci(-10.35); i <= ci(-9.45); i++) {
+        if (grid[cj(-1.05) * w + i] === corrH) grid[cj(-1.05) * w + i] = WALL;
+        if (grid[cj(-1.15) * w + i] === WALL && grid[cj(-1.25) * w + i] === office) grid[cj(-1.15) * w + i] = office;
+      } }
+    // the corridor's end, between the bathrooms: the sheet draws no wall between it and the corridor (the 5.9 m² it
+    // counts as a room is the corridor running on to the doors of the bathrooms and offices round it). As a room of
+    // its own it got a door frame standing free in the corridor floor, with no wall either side: it is the corridor.
+    { const corrH = grid[cj(0) * w + ci(-12)], end = byId.get(grid[cj(0) * w + ci(-7.5)]);
+      if (end && end.id !== corrH && end.type === 'store') {
+        for (let k = 0; k < w * h; k++) if (grid[k] === end.id) grid[k] = corrH;
+        rooms.splice(rooms.indexOf(end), 1); byId.delete(end.id);
+      } }
+    // the store west of the bathroom (x −11.6): its west wall runs from the corridor's wall down past its door. The
+    // sheet let the store's floor run on past that wall on a slant into the office beside it (the door's swing), so
+    // the door stood 0.5 m out of the wall in the office's floor: the floor west of the wall is the office's
+    { const xs = ci(-11.55), store = grid[cj(2.8) * w + ci(-11)], office = grid[cj(2.8) * w + ci(-12.5)];
+      if (isRoom(store) && isRoom(office) && store !== office) {
+        for (let j = cj(1.0); j <= cj(2.45); j++) for (let i = ci(-13.4); i < xs; i++) if (grid[j * w + i] === store) grid[j * w + i] = office;
+        for (let j = cj(1.0); j <= cj(1.65); j++) if (isRoom(grid[j * w + xs])) grid[j * w + xs] = WALL;   // as the sheet draws it, to 1.6
+      } }
+    { const corrH = grid[cj(0) * w + ci(-12)], wcR = grid[cj(1.4) * w + ci(-7.8)];
+      // the bathroom's east wall runs in one line (x −7.45): the sheet steps it 0.2 m east beside the corridor
+      for (let j = cj(0.95); j <= cj(1.75); j++) {
+        grid[j * w + ci(-7.45)] = WALL;
+        for (const x of [-7.35, -7.25]) { const k = j * w + ci(x); if (grid[k] === WALL || grid[k] === wcR) grid[k] = corrH; }
+      }
+      // the corridor's north wall ends at the office's wall (x −6.05) in its own line: the sheet runs a 0.4 m piece of
+      // it 0.1 m lower, under the end of the office's door
+      for (let i = ci(-6.45); i <= ci(-6.15); i++) if (grid[cj(-0.85) * w + i] === WALL) grid[cj(-0.85) * w + i] = corrH;
+      // the wall along the west side of office 3 runs in one line (x −12.55) from the street wall to the corridor:
+      // the sheet draws its north half 0.1 m further west, so the door between the two offices west of it ended
+      // against a step in the wall and stood out of its own wall's line
+      const o2 = grid[cj(-5) * w + ci(-13.5)], o3 = grid[cj(-5) * w + ci(-11.5)];
+      for (let j = 1; j <= cj(-4.45); j++) {
+        const a = j * w + ci(-12.65), b = a + 1;
+        if (grid[a] === WALL && (grid[b] === o3 || grid[b] === WALL) && grid[a - 1] === o2) { grid[a] = o2; grid[b] = WALL; }
+      }
+    }
+    const stair = grid[cj(5) * w + ci(-18.5)], corr = grid[cj(5) * w + ci(-16)], xw = ci(-17.75);
+    grid[cj(1.45) * w + xw] = WALL;                                         // jamb
+    for (let i = xw + 1; i <= ci(-17.15); i++) if (grid[cj(1.45) * w + i] === stair) grid[cj(1.45) * w + i] = corr;
+    for (let jj = cj(1.55); jj <= cj(3.05); jj++) {
+      grid[jj * w + xw] = stair;                                          // the opening, 1.6 m
+      for (let i = xw + 1; i <= ci(-17.15); i++) if (grid[jj * w + i] === stair) grid[jj * w + i] = corr;
+    }
+  }
+  if (key === '9') {
+    // the corridor's end: thinning the walls took the double door's lower jamb back into the floor (the opening ran
+    // 2.1 m and no door was found), and left the corner with the side wall stepped, with a hole in it
+    const xi = ci(12.45);
+    grid[cj(1.15) * w + xi] = WALL;                                       // the jamb, given back after the door is found
+    grid[cj(1.35) * w + xi] = WALL; grid[cj(1.25) * w + xi + 1] = WALL;   // the corridor wall meets 907's side wall
+    if (grid[cj(1.35) * w + xi + 1] === WALL) grid[cj(1.35) * w + xi + 1] = grid[cj(1.45) * w + xi + 1];
+  }
+  straightenWalls(plan);
   openDoors(plan);
   fitDoorsToWalls(plan);
+  alignDoors(plan);
+  if (key === '9') {
+    // the corridor-end double door: the two 0.1 m jambs it needed to be found are given back to the floor, so the door
+    // runs from side wall to side wall and its frame lies flat on them (with the jambs it stood out as a dark post)
+    const hall = grid[cj(0) * w + ci(10)], corner = grid[cj(0) * w + ci(14)], xi = ci(12.45);
+    const d = plan.doors.find(d => d.o === 'v' && [d.low, d.high].includes(hall) && [d.low, d.high].includes(corner));
+    if (d) {
+      for (const j of [cj(-0.95), cj(1.15)]) if (grid[j * w + xi] === WALL) { grid[j * w + xi] = corner; }
+      d.t0 = (cj(-0.95) - 0) * cell; d.t1 = (cj(1.15) + 1) * cell;
+    }
+  }
+  tidyDoorCells(plan);
   plan.band = facadeBand(plan);
   layout(plan);
   keepReachable(plan);
@@ -468,6 +597,191 @@ export function getPlan(key) {
 }
 
 // safety net: if furniture or a door leaf still cuts a room off, clear the walking grid through its doorways
+// The sheet leaves bits of wall standing into an office: a stub where a wall ran on past the corner it turns, a short
+// thickening on a wall's face (a column cased in), a flare at a wall's end. Inside one office they are cut back so the
+// office's walls are straight and meet cleanly:
+//  - a wall cell with the same office on both opposite sides is a stub or a flare (no wall separates an office from itself);
+//  - a run of up to 1.2 m of wall laid on another wall's face, the office in front of it and at both its ends, is a bump.
+// Only offices (corridor walls with the hall on both sides are real), and a few passes, so a whole wall is never eaten.
+function smoothOfficeWalls(grid, w, h, rooms) {
+  const office = new Set(rooms.filter(r => !['hall', 'terrace', 'roof', 'wc'].includes(r.type)).map(r => r.id));
+  for (let pass = 0; pass < 4; pass++) {
+    const cut = [];
+    // (the office has to stand 0.3 m deep on both sides: a wall with a sliver of the office behind it, other rooms beyond,
+    // is a real wall, like the jambs of an opening onto the hall)
+    const deep = (k, d, R) => { for (let q = 1; q <= 3; q++) { const kk = k + d * q; if (kk < 0 || kk >= w * h || grid[kk] !== R) return false; } return true; };
+    for (let j = 4; j < h - 4; j++) for (let i = 4; i < w - 4; i++) {
+      const k = j * w + i; if (grid[k] !== WALL) continue;
+      const n = grid[k - w], e = grid[k + 1];
+      if (office.has(n) && deep(k, -w, n) && deep(k, w, n)) cut.push([k, n]);
+      else if (office.has(e) && deep(k, 1, e) && deep(k, -1, e)) cut.push([k, e]);
+    }
+    // bumps: along rows (on a wall above or below) and along columns (on a wall left or right)
+    for (const [step, side, N, M] of [[1, w, w, h], [w, 1, h, w]]) {
+      for (let t = 1; t < M - 1; t++) for (let u = 1; u < N - 1; u++) {
+        const k0 = step === 1 ? t * w + u : u * w + t;
+        if (grid[k0] !== WALL || grid[k0 - step] === WALL) continue;
+        let len = 0; while (len < 13 && grid[k0 + len * step] === WALL) len++;
+        if (len > 12) continue;
+        const endA = grid[k0 - step], endB = grid[k0 + len * step];
+        if (!office.has(endA) || endA !== endB) continue;
+        for (const dir of [side, -side]) {
+          // the wall it lies on runs on past it at one end at least (else it is the tip of a wall, not a bump on one)
+          let ok = grid[k0 - step - dir] === WALL || grid[k0 + len * step - dir] === WALL;
+          for (let q = 0; q < len && ok; q++) { const k = k0 + q * step; if (grid[k - dir] !== WALL || grid[k + dir] !== endA) ok = false; }
+          if (ok) { for (let q = 0; q < len; q++) cut.push([k0 + q * step, endA]); break; }
+        }
+      }
+    }
+    if (!cut.length) break;
+    for (const [k, v] of cut) grid[k] = v;
+  }
+}
+// Every partition one line thick (0.1 m): the sheets draw some walls 0.2–0.5 m thick (two lines with fill between,
+// cased columns). Where a wall between two rooms is thicker than that, it keeps its middle line and the rest goes to the
+// room on each side. A crossing counts as a wall's thickness only where the wall runs on longer than it is thick (so a
+// short piece of wall between two doorways or a column is not cut down). Facade walls, stairs and lift shafts stay.
+function thinWalls(plan) {
+  const { w, h, grid, ci, cj, cell, x0, z0 } = plan, band = facadeBand(plan), keep = new Uint8Array(w * h);
+  const guard = (xa, za, xb, zb) => { for (let j = cj(Math.min(za, zb) - 0.3); j <= cj(Math.max(za, zb) + 0.3); j++) for (let i = ci(Math.min(xa, xb) - 0.3); i <= ci(Math.max(xa, xb) + 0.3); i++) if (i >= 0 && j >= 0 && i < w && j < h) keep[j * w + i] = 1; };
+  for (const c of plan.cores || []) guard(c.oX0 ?? c.X0, c.oZ0 ?? c.Z0, c.oX1 ?? c.X1, c.oZ1 ?? c.Z1);
+  for (const L of plan.liftData || []) { const [xa, za] = L.W2(0, 0), [xb, zb] = L.W2(L.Ld, L.Wd); guard(xa, za, xb, zb); }
+  for (let k = 0; k < w * h; k++) if (grid[k] === STAIR) keep[k] = 1;
+  const isW = k => grid[k] === WALL && !band[k] && !keep[k];
+  const cut = [];
+  for (const [step, side, N, M] of [[1, w, w, h], [w, 1, h, w]]) {
+    for (let t = 1; t < M - 1; t++) for (let u = 1; u < N - 1; u++) {
+      const k0 = step === 1 ? t * w + u : u * w + t;
+      if (!isW(k0) || isW(k0 - step) || grid[k0 - step] === WALL) continue;
+      let L = 0; while (L < 7 && grid[k0 + L * step] === WALL) L++;
+      if (L < 2 || L > 5) continue;
+      const A = grid[k0 - step], B = grid[k0 + L * step];
+      if (!isRoom(A) || !isRoom(B)) continue;
+      let ok = true; for (let q = 0; q < L; q++) if (!isW(k0 + q * step)) ok = false;
+      if (!ok) continue;
+      // the wall runs across this crossing for longer than it is thick (measured through the crossing's middle)
+      const mid = k0 + (L >> 1) * step;
+      let run = 1; for (const d of [side, -side]) { let k = mid + d; while (run < 40 && grid[k] === WALL) { run++; k += d; } }
+      if (run <= L + 1) continue;
+      for (let q = 0; q < L; q++) if (q !== (L >> 1)) cut.push([k0 + q * step, q < (L >> 1) ? A : B]);
+    }
+  }
+  for (const [k, v] of cut) if (grid[k] === WALL) grid[k] = v;
+}
+// A door stands in its wall's line: where the wall on both sides of the opening runs in another line than the door
+// (the sheet let one room's floor run past the wall at the doorway), the door moves into the wall's line and the floor
+// on each side of it goes to the room on that side.
+function alignDoors(plan) {
+  const { w, h, grid, cell } = plan;
+  for (const d of plan.doors) {
+    const at = (u, t) => d.o === 'v' ? grid[t * w + u] : grid[u * w + t];
+    const u0 = Math.round(d.a / cell), u1 = Math.round(d.b / cell), t0 = Math.round(d.t0 / cell), t1 = Math.round(d.t1 / cell);
+    const line = t => {                            // the wall's cells across, just past this end of the opening
+      let lo = -1, hi = -1;
+      for (let u = u0 - 6; u < u1 + 6; u++) { const v = at(u, t); if (v === WALL) { if (lo < 0) lo = u; hi = u + 1; } else if (lo >= 0 && u >= u1) break; else if (lo >= 0 && u < u0) { lo = -1; hi = -1; } }
+      return lo >= 0 && hi - lo <= 3 ? [lo, hi] : null;
+    };
+    let L0 = line(t0 - 1), L1 = line(t1);
+    // at a corner one end meets the crossing wall too, a cell deeper: the door's wall is the thinner line in it
+    if (L0 && L1 && L0[0] <= L1[0] && L0[1] >= L1[1]) L0 = L1; else if (L0 && L1 && L1[0] <= L0[0] && L1[1] >= L0[1]) L1 = L0;
+    const solidAt = (L, t) => { for (let u = L[0]; u < L[1]; u++) if (at(u, t) !== WALL) return false; return true; };
+    if (L0 && !L1 && solidAt(L0, t1)) L1 = L0; else if (L1 && !L0 && solidAt(L1, t0 - 1)) L0 = L1;   // the other end in a crossing wall
+    if (!L0 || !L1 || L0[0] !== L1[0] || L0[1] !== L1[1] || (L0[0] === u0 && L0[1] === u1)) continue;
+    const [na, nb] = L0;
+    for (let t = t0; t < t1; t++) for (let u = Math.min(u0, na) - 4; u < Math.max(u1, nb) + 4; u++) {
+      const k = d.o === 'v' ? t * w + u : u * w + t, v = grid[k];
+      if (v !== d.low && v !== d.high) continue;
+      grid[k] = u < na ? d.low : u >= nb ? d.high : grid[k];
+    }
+    d.a = na * cell; d.b = nb * cell;
+  }
+}
+// One partition, one line: where the thin wall between the same two rooms steps 0.1–0.2 m sideways along its length
+// (the sheet's two strokes did not meet, leaving a jog or two overlapping walls with a 0.1 m sliver of floor between),
+// the shorter piece moves into the longer one's line and the floor either side goes to the room on that side.
+function straightenWalls(plan) {
+  const { w, h, grid } = plan;
+  for (const o of ['v', 'h']) {
+    const U = o === 'v' ? w : h, T = o === 'v' ? h : w, idx = (u, t) => o === 'v' ? t * w + u : u * w + t;
+    const g = (u, t) => u < 0 || t < 0 || u >= U || t >= T ? 0 : grid[idx(u, t)];
+    const most = a => { const n = new Map(); for (const v of a) n.set(v, (n.get(v) || 0) + 1); let b = 0, bv = 0; for (const [v, c] of n) if (c > bv) { b = v; bv = c; } return b; };
+    const segs = [];                              // 1-cell walls with floor either side: u (line), t0..t1, rooms a | b
+    for (let u = 1; u < U - 1; u++) for (let t = 0; t < T; t++) {
+      if (g(u, t) !== WALL || !isRoom(g(u - 1, t)) || !isRoom(g(u + 1, t))) continue;
+      let e = t; while (g(u, e + 1) === WALL && isRoom(g(u - 1, e + 1)) && isRoom(g(u + 1, e + 1))) e++;
+      if (e - t >= 2) { const L = [], R = []; for (let s = t; s <= e; s++) { L.push(g(u - 1, s)); R.push(g(u + 1, s)); } segs.push({ u, t0: t, t1: e, a: most(L), b: most(R) }); }
+      t = e;
+    }
+    for (const S of segs) {
+      const L = segs.find(q => q !== S && q.a === S.a && q.b === S.b && q.a !== q.b && Math.abs(q.u - S.u) <= 2 && q.u !== S.u &&
+        q.t1 - q.t0 > S.t1 - S.t0 && ((q.t1 >= S.t0 - 2 && q.t1 <= S.t0 + 8) || (q.t0 <= S.t1 + 2 && q.t0 >= S.t1 - 8)));
+      if (!L) continue;
+      for (let t = S.t0; t <= S.t1; t++) for (let u = Math.min(S.u, L.u); u <= Math.max(S.u, L.u); u++) {
+        const k = idx(u, t), v = grid[k];
+        if (v !== WALL && v !== S.a && v !== S.b) continue;
+        grid[k] = u < L.u ? S.a : u > L.u ? S.b : WALL;
+      }
+      S.u = L.u;
+    }
+  }
+  // walls that touched only corner to corner (a hairline gap between them in 3D): the floor cell between them that
+  // carries the longer wall on becomes wall
+  const solid = v => v === WALL || v === WIN || v === STAIR || v === PARAPET;
+  const run = (i, j, di, dj) => { let n = 0; while (n < 30 && plan.at(i + di * (n + 1), j + dj * (n + 1)) === WALL) n++; return n; };
+  for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) for (const di of [1, -1]) {
+    if (grid[j * w + i] !== WALL || grid[(j + 1) * w + i + di] !== WALL) continue;
+    const c1 = j * w + i + di, c2 = (j + 1) * w + i;
+    if (solid(grid[c1]) || solid(grid[c2])) continue;
+    const s1 = run(i, j, -di, 0) + run(i + di, j + 1, 0, 1), s2 = run(i, j, 0, -1) + run(i + di, j + 1, di, 0);
+    const c = s1 >= s2 ? c1 : c2;
+    if (isRoom(grid[c])) grid[c] = WALL;
+  }
+  // stray bits, with one room on every side of them: a wall end running up to 0.3 m past the wall it meets (the
+  // sheet's strokes overshot the corner), or a piece up to 0.6 m standing on its own, goes back to that room's floor
+  const nb = k => [k + 1, k - 1, k + w, k - w];
+  for (let k = w; k < w * h - w; k++) {
+    if (grid[k] !== WALL || nb(k).some(q => grid[q] !== WALL && !isRoom(grid[q]))) continue;
+    const wn = nb(k).filter(q => grid[q] === WALL);
+    if (wn.length !== 1) continue;                                    // not a free end
+    const d = wn[0] - k, across = q => Math.abs(d) === 1 ? [q + w, q - w] : [q + 1, q - 1];
+    const arm = [k];
+    for (let q = wn[0]; arm.length < 4; q += d) {
+      if (grid[q] !== WALL) { arm.length = 9; break; }                // a piece on its own: below
+      if (across(q).some(s => !isRoom(grid[s]))) break;               // the wall it runs into
+      arm.push(q);
+    }
+    if (arm.length > 3) continue;
+    const ids = new Set([grid[k - d]]); for (const a of arm) for (const s of across(a)) ids.add(grid[s]);
+    if (ids.size === 1 && isRoom(grid[k - d])) for (const a of arm) grid[a] = grid[k - d];
+  }
+  const seen = new Uint8Array(w * h);
+  for (let k = w; k < w * h - w; k++) {
+    if (grid[k] !== WALL || seen[k]) continue;
+    const comp = [k], ids = new Set(); seen[k] = 1;
+    for (let n = 0; n < comp.length; n++) for (const q of nb(comp[n])) {          // the whole piece, however long
+      if (grid[q] === WALL) { if (!seen[q]) { seen[q] = 1; comp.push(q); } } else ids.add(grid[q]);
+    }
+    if (comp.length > 6 || ids.size !== 1 || !isRoom([...ids][0])) continue;
+    const xs = comp.map(q => q % w), zs = comp.map(q => (q / w) | 0);
+    if (Math.max(...xs) - Math.min(...xs) === Math.max(...zs) - Math.min(...zs)) continue;   // a column stays
+    for (const q of comp) grid[q] = [...ids][0];
+  }
+}
+// The floor at a doorway: the opening through the wall is the floor of the room the door opens into (the sheet split
+// it cell by cell between the two rooms), and a room's cells left on the far side of the wall under the door (a strip
+// of office floor 0.1 m into the corridor) go to the room on that side.
+function tidyDoorCells(plan) {
+  const { w, h, grid, cell } = plan;
+  for (const d of plan.doors) {
+    const u0 = Math.round(d.a / cell), u1 = Math.round(d.b / cell), t0 = Math.round(d.t0 / cell), t1 = Math.round(d.t1 / cell);
+    const U = d.o === 'v' ? w : h, idx = (u, t) => d.o === 'v' ? t * w + u : u * w + t, into = d.into > 0 ? d.high : d.low;
+    for (let t = t0; t < t1; t++) {
+      for (let u = u0; u < u1; u++) { const k = idx(u, t); if (grid[k] === d.low || grid[k] === d.high) grid[k] = into; }
+      for (let u = u0 - 1; u >= Math.max(0, u0 - 3); u--) { const k = idx(u, t); if (grid[k] === d.high) grid[k] = d.low; else break; }
+      for (let u = u1; u < Math.min(U, u1 + 3); u++) { const k = idx(u, t); if (grid[k] === d.low) grid[k] = d.high; else break; }
+    }
+  }
+}
 function keepReachable(plan) {
   const { w, h, grid, blocked, rooms, doors, cell } = plan, N = w * h;
   const solid = new Uint8Array(N); for (let k = 0; k < N; k++) solid[k] = isRoom(grid[k]) ? 0 : 1;
@@ -696,24 +1010,32 @@ function openDoors(plan) {
       const cellAt2 = (u, t) => o === 'v' ? at(u, t) : at(t, u);
       const solid = t => {
         if (!isRoom(cellAt2(lo - 1, t)) || !isRoom(cellAt2(hi, t))) return false;   // never cut into a crossing wall
-        for (let u = lo; u < hi; u++) { const v = cellAt2(u, t); if (v !== WALL && !isRoom(v)) return false; }
+        for (let u = lo; u < hi; u++) { const v = cellAt2(u, t); if (v !== WALL && v !== a && v !== b) return false; }   // never into a third room
         return true;
       };
-      const take = t => { for (let u = lo; u < hi; u++) grid[cellIdx(u, t)] = u <= L ? lowId : highId; };
+      // a wall cell beside a third room stays (the door runs up against a crossing wall: never cut through into it)
+      const third = (u, t) => [cellAt2(u - 1, t), cellAt2(u + 1, t), cellAt2(u, t - 1), cellAt2(u, t + 1)].some(v => isRoom(v) && v !== a && v !== b);
+      const take = t => { for (let u = lo; u < hi; u++) if (grid[cellIdx(u, t)] !== WALL || !third(u, t)) grid[cellIdx(u, t)] = u <= L ? lowId : highId; };
       for (let k = 0; t1 - t0 < 13 && k < 16; k++) {       // doorways at least 1.3 m where the wall allows
         if (k % 2 === 0 && solid(t0 - 1)) { take(t0 - 1); t0--; }
         else if (solid(t1)) { take(t1); t1++; }
         else if (solid(t0 - 1)) { take(t0 - 1); t0--; }
         else break;
       }
-      for (let t = t0; t < t1; t++) for (let u = lo; u < hi; u++) if (grid[cellIdx(u, t)] === WALL) grid[cellIdx(u, t)] = u <= L ? lowId : highId;
+      for (let t = t0; t < t1; t++) for (let u = lo; u < hi; u++) if (grid[cellIdx(u, t)] === WALL && !third(u, t)) grid[cellIdx(u, t)] = u <= L ? lowId : highId;
       // swing to the side with room for the leaf: into the room rather than the corridor when it is deep enough,
       // and between two rooms into the roomier side (a small bathroom door opens outwards, not against the basin)
       const depthOn = (id, dir) => { let n = 0; for (let u = dir < 0 ? lo - 1 : hi; n < 16 && cellAt2(u, mid) === id; u += dir) n++; return n; };
       const dA = depthOn(a, lowId === a ? -1 : 1), dB = depthOn(b, lowId === b ? -1 : 1);
       const rooms2 = [[ra, dA], [rb, dB]], inner = rooms2.filter(([r]) => r.type !== 'hall');
-      const target = inner.length === 1 ? (inner[0][1] >= 12 ? inner[0][0] : rooms2.find(([r]) => r.type === 'hall')[0])
-        : (dA >= dB ? ra : rb);
+      // a door off the corridor always opens into its room, small ones too: open into the corridor it stood out of the
+      // wall into the way
+      // between two halls (the stair hall and the corridor of the top floor) it opens into the smaller one, out of the way
+      const target = inner.length === 1 ? inner[0][0] : !inner.length ? (ra.area <= rb.area ? ra : rb) : (dA >= dB ? ra : rb);
+      // two rooms the sheet leaves wide open to each other elsewhere get no door frame standing in the floor beside a
+      // stair or a free wall end, with no wall for a jamb on one side of it
+      const jamb = t => { for (let u = lo; u < hi; u++) { const v = cellAt2(u, t); if (v === WALL || v === WIN) return true; } return false; };
+      if ((!jamb(t0 - 1) || !jamb(t1)) && pts.length - cp.length >= 20) continue;
       doors.push({ o, a: lo * cell, b: hi * cell, t0: t0 * cell, t1: t1 * cell, into: highId === target.id ? 1 : -1, wc: ra.type === 'wc' || rb.type === 'wc', low: lowId, high: highId });
     }
   }
@@ -746,6 +1068,12 @@ function layout(plan) {
   const noFurn = dilate(door, w, h, 8), noFurnHall = dilate(door, w, h, 16);   // 0.8 m clear at every doorway (the leaf swing is kept clear apart), more in corridors
   const occ = new Uint8Array(N);
   for (const k of plan.liftCells || []) occ[k] = 1;      // nothing gets furnished inside a lift cabin
+  // the terrace in front of its door stays clear, 2.2 m round it: no planter or sofa against the tower there
+  for (const T of rooms.filter(r => r.type === 'terrace')) for (const d of plan.doors || []) {
+    if (d.low !== T.id && d.high !== T.id) continue;
+    const dx = x0 + (d.o === 'v' ? (d.a + d.b) : (d.t0 + d.t1)) / 2, dz = z0 + (d.o === 'v' ? (d.t0 + d.t1) : (d.a + d.b)) / 2;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (Math.hypot(x0 + (i + 0.5) * cell - dx, z0 + (j + 0.5) * cell - dz) < 2.2) occ[j * w + i] = 1;
+  }
   // walking: walls / windows / stairs / outside, grown by the body radius; furniture added below
   const solid = new Uint8Array(N);
   for (let k = 0; k < N; k++) solid[k] = isRoom(grid[k]) ? 0 : 1;
@@ -805,10 +1133,23 @@ function layout(plan) {
     const hingeFlip = L => ({ ...L, x: L.x + L.ax * L.w, z: L.z + L.az * L.w, ax: -L.ax, az: -L.az });
     const swingFlip = L => ({ ...L, x: L.x + L.flipN[0], z: L.z + L.flipN[1], nx: -L.nx, nz: -L.nz, flipN: [-L.flipN[0], -L.flipN[1]] });
     const Ls = plan.doorLeaves;
+    // where a leaf swings: never out into the corridor from a room (it stands out of the wall into the way)
+    const intoHall = L => { const x = L.x + L.nx * 0.5 + L.ax * L.w / 2, z = L.z + L.nz * 0.5 + L.az * L.w / 2; return plan.byId.get(plan.grid[plan.cj(z) * plan.w + plan.ci(x)])?.type === 'hall'; };
+    // nor into a wall: a leaf by a corner that would sweep through the wall there hinges on the other jamb
+    const hitsWall = L => {
+      const D = plan.doors[L.pair];
+      for (let a = 0; a <= 1.0001; a += 0.125) for (let t = 0.1; t <= L.w + 0.001; t += 0.1) {
+        const g = a * Math.PI / 2, x = L.x + (L.ax * Math.cos(g) + L.nx * Math.sin(g)) * t, z = L.z + (L.az * Math.cos(g) + L.nz * Math.sin(g)) * t;
+        const v = plan.grid[plan.cj(z) * plan.w + plan.ci(x)];
+        if (v !== D.low && v !== D.high) return true;
+      }
+      return false;
+    };
+    const bad = (L, i) => Ls.some((M, k) => k !== i && clash(M, L)) || hitsWall(L);
     for (let i = 0; i < Ls.length; i++) {
-      if (Ls[i].double || Ls[i].fixed || !Ls.some((M, k) => k !== i && clash(M, Ls[i]))) continue;
-      for (const alt of [hingeFlip(Ls[i]), swingFlip(Ls[i]), swingFlip(hingeFlip(Ls[i]))]) {
-        if (!Ls.some((M, k) => k !== i && clash(M, alt))) { Ls[i] = alt; break; }
+      if (Ls[i].double || Ls[i].fixed || !bad(Ls[i], i)) continue;
+      for (const alt of [hingeFlip(Ls[i]), swingFlip(Ls[i]), swingFlip(hingeFlip(Ls[i]))].filter(L => intoHall(L) <= intoHall(Ls[i]))) {
+        if (!bad(alt, i)) { Ls[i] = alt; break; }
       }
     }
     // a fixed side panel fills whatever part of its opening the swinging leaf does not, on the same face of the wall
@@ -1022,9 +1363,14 @@ function layout(plan) {
         put('model', 0.9, 1.0, { low: true }, 'armchair');
         plant();
         break;
-      case 'terrace':                                      // open terrace: planters along the parapet, a lounge sofa
-        for (let k = 0; k < 6; k++) plant();
-        sofa(); sofa();
+      case 'terrace':                                      // open terrace: the outside view's planters, in the same places
+        terraceSpots().forEach(([x, z], n) => {
+          const i = Math.floor((x - x0) / cell), j = Math.floor((z - z0) / cell);
+          if (at(i, j) !== r.id) return;
+          furn.add(x - 0.35, x + 0.35, 0, 0.55, z - 0.35, z + 0.35, COL.white, 'plain');
+          props.push({ m: 'plant', x, z, rot: n * 1.7, y: 0.54, s: 2.4, v: props.length });
+          for (let jj = j - 4; jj <= j + 4; jj++) for (let ii = i - 4; ii <= i + 4; ii++) if (ii >= 0 && jj >= 0 && ii < w && jj < h) occ[jj * w + ii] = 1;
+        });
         break;
       case 'office':
         for (let k = 0; k < 3; k++) put('deskOffice', 1.4, 1.3, { low: true });
@@ -1046,7 +1392,14 @@ function layout(plan) {
       const [wd, l] = alongZ ? [b, a] : [a, b];
       furn.add(x - wd / 2 - 0.2, x + wd / 2 + 0.2, 0, 0.3, z - l / 2 - 0.2, z + l / 2 + 0.2, COL.steel, 'metal');
       furn.add(x - wd / 2, x + wd / 2, 0.3, 2.6, z - l / 2, z + l / 2, '#C4C8CC');
-      furn.add(x - wd / 2 + 0.1, x + wd / 2 - 0.1, 2.6, 2.72, z - l / 2 + 0.1, z + l / 2 - 0.1, '#2C3136');
+      // the top: a grey steel deck with the fan grilles in it (all black it read from above as a hole)
+      furn.add(x - wd / 2 + 0.05, x + wd / 2 - 0.05, 2.6, 2.66, z - l / 2 + 0.05, z + l / 2 - 0.05, '#AEB4B9', 'metal');
+      const nf = Math.max(1, Math.round(l / 1.2)), fs = Math.min(wd, l / nf) * 0.36;
+      for (let k = 0; k < nf; k++) {
+        const fz = z - l / 2 + (k + 0.5) * l / nf;
+        furn.add(x - fs, x + fs, 2.66, 2.7, fz - fs, fz + fs, '#3A4046', 'metal');
+        furn.add(x - fs * 0.25, x + fs * 0.25, 2.7, 2.74, fz - fs * 0.25, fz + fs * 0.25, '#8A9096', 'metal');   // hub
+      }
     }
   }
 }
@@ -1069,8 +1422,37 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
   const shell = new Boxes(), ceil = new Boxes();
   const band = plan.band;
   // interior walls
-  for (const [a, b, c, d] of maskRects(plan, k => grid[k] === WALL && !band[k])) { shell.add(a, c, 0, wallH, b, d, COL.wall, 'plaster', true); shell.add(a, c, wallH, wallH + 0.03, b, d, COL.cap); }
-  for (const [a, b, c, d] of maskRects(plan, k => grid[k] === WIN && !band[k])) {
+  // (a wall's top is a thin dark line; a solid block, like a lift shaft on a floor the lift does not reach, is closed with
+  // a light top and a dark edge, so from above it does not read as a hole)
+  for (const [a, b, c, d] of maskRects(plan, k => grid[k] === WALL && !band[k])) {
+    shell.add(a, c, 0, wallH, b, d, COL.wall, 'plaster', true);
+    if (Math.min(c - a, d - b) < 0.5) { shell.add(a, c, wallH, wallH + 0.03, b, d, COL.cap); continue; }
+    shell.add(a, c, wallH, wallH + 0.03, b, d, COL.wall, 'plaster');
+    shell.add(a, c, wallH + 0.03, wallH + 0.04, b, b + 0.06, COL.cap); shell.add(a, c, wallH + 0.03, wallH + 0.04, d - 0.06, d, COL.cap);
+    shell.add(a, a + 0.06, wallH + 0.03, wallH + 0.04, b, d, COL.cap); shell.add(c - 0.06, c, wallH + 0.03, wallH + 0.04, b, d, COL.cap);
+  }
+  const fronts = terraceFronts(plan);
+  for (const f of fronts) {
+    const { a, b, c, d } = f;
+    const seg = (s0, s1, y0, y1, col, mat, ao) => f.horiz ? shell.add(s0, s1, y0, y1, b, d, col, mat, ao) : shell.add(a, c, y0, y1, s0, s1, col, mat, ao);
+    const t0 = f.horiz ? b : a, t1 = f.horiz ? d : c, tm = (t0 + t1) / 2;
+    const pane = (s0, s1, y0, y1, col, mat, u0 = tm - 0.03, u1 = tm + 0.03) => f.horiz ? shell.add(s0, s1, y0, y1, u0, u1, col, mat) : shell.add(u0, u1, y0, y1, s0, s1, col, mat);
+    seg(f.lo, f.hi, wallH, wallH + 0.03, COL.cap);
+    const { sill, top } = TRIPLE;
+    let cur = f.lo;
+    for (const [s0, s1] of f.wins) {
+      seg(cur, s0, 0, wallH, COL.wall, 'plaster', true); cur = s1;
+      seg(s0, s1, 0, sill, COL.wall, 'plaster', true); seg(s0, s1, top, wallH, COL.wall, 'plaster');
+      seg(s0 - 0.04, s1 + 0.04, sill - 0.03, sill, COL.white, 'marble');                          // the sill, both sides
+      pane(s0, s1, sill, top, COL.glass, 'glass', tm - 0.01, tm + 0.01);
+      // frame round it and two mullions: three panes
+      pane(s0, s0 + 0.06, sill, top, COL.dark, 'metal'); pane(s1 - 0.06, s1, sill, top, COL.dark, 'metal');
+      pane(s0, s1, sill, sill + 0.06, COL.dark, 'metal'); pane(s0, s1, top - 0.06, top, COL.dark, 'metal');
+      for (const k of [1, 2]) { const m = s0 + (s1 - s0) * k / 3; pane(m - 0.03, m + 0.03, sill, top, COL.dark, 'metal'); }
+    }
+    seg(cur, f.hi, 0, wallH, COL.wall, 'plaster', true);
+  }
+  for (const [a, b, c, d] of maskRects(plan, k => grid[k] === WIN && !band[k] && !fronts.consumed.has(k))) {
     shell.add(a, c, 0, 0.1, b, d, COL.dark, 'metal'); shell.add(a, c, wallH - 0.1, wallH, b, d, COL.dark, 'metal');
     shell.add(a, c, 0.1, wallH - 0.1, b, d, COL.glass, 'glass');
   }
@@ -1091,6 +1473,12 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
       if (sill > 0.06) { seg(s0, s1, 0, sill, COL.wall, 'plaster', true); seg(s0, s1, sill - 0.03, sill, COL.white, 'marble'); }
       seg(s0, s1, top, wallH, COL.wall, 'plaster');
       pane(s0, s1, Math.max(0.03, sill), top, COL.glass, 'glass');
+      // outside, a window column is one blue-grey strip from storey to storey: panels under and over the glass
+      if (key !== '1' && sill > 0.3) {
+        const o0 = outer, o1 = outer - sgn * 0.025;
+        pane(s0 - 0.1, s1 + 0.1, 0, sill - 0.03, COL.span, 'plain', o0, o1); pane(s0 - 0.1, s1 + 0.1, top, wallH, COL.span, 'plain', o0, o1);
+        pane(s0 - 0.1, s0, sill - 0.03, top, COL.span, 'plain', o0, o1); pane(s1, s1 + 0.1, sill - 0.03, top, COL.span, 'plain', o0, o1);
+      }
       if (key !== '1' && face === 'front' && s0 <= lo + 0.01 && lo < FX0 + 1) {   // the corner: the front glass turns into the west glass
         const west = Math.min(...PLANS[key].outline.map(p => p[0]));
         pane(west, s0, Math.max(0.03, sill), top, COL.glass, 'glass'); pane(west, west + 0.06, Math.max(0.03, sill), top, COL.dark, 'metal');
@@ -1121,32 +1509,58 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
   // parapet round the terrace and the chiller roof
   // (the chillers stand behind a full screen wall, open to the sky)
   const parH = key === '10' ? wallH : 1.1;
-  for (const [a, b, c, d] of maskRects(plan, k => grid[k] === PARAPET)) {
-    if (key === '10') { shell.add(a, c, 0, parH, b, d, COL.wall, 'plaster', true); shell.add(a, c, parH, parH + 0.04, b, d, COL.white, 'marble'); }
+  const cxm = x0 + w * cell / 2, czm = z0 + h * cell / 2;
+  for (const [a, b, c, d] of railStrips(plan, key !== '10')) {
+    if (key === '10') {
+      // the screen wall round the chillers: one straight 0.25 m wall to a side on the outer edge of the sheet's strip
+      // (drawn as rows of uneven length it came out as walls of every thickness side by side)
+      const horiz = c - a >= d - b, T = 0.25;
+      let [p, q, r, s2] = [a, b, c, d];
+      if (horiz) { if (Math.abs(b - czm) > Math.abs(d - czm)) s2 = b + T; else q = d - T; }
+      else if (Math.abs(a - cxm) > Math.abs(c - cxm)) r = a + T; else p = c - T;
+      shell.add(p, r, 0, parH, q, s2, COL.wall, 'plaster', true); shell.add(p, r, parH, parH + 0.03, q, s2, COL.cap);
+    }
     else railing((x0_, x1_, y0_, y1_, z0_, z1_, col, mat) => shell.add(x0_, x1_, y0_, y1_, z0_, z1_, col, mat), a, b, c, d, parH);
   }
   for (const d of plan.doors) {
     const off = d.o === 'v' ? x0 : z0, offT = d.o === 'v' ? z0 : x0;
     const A = off + d.a, Bv = off + d.b, T0 = offT + d.t0, T1 = offT + d.t1;
     const add = (u0, u1, y0, y1, t0, t1, c, m, ao) => d.o === 'v' ? shell.add(u0, u1, y0, y1, t0, t1, c, m, ao) : shell.add(t0, t1, y0, y1, u0, u1, c, m, ao);
-    // above a door in a glass wall the glass carries on; in a plain wall, the wall
+    // above every door a plain wall, also in a glass wall (glass there read from above as an open gap over the door)
     const m = (A + Bv) / 2, cellAt = t => d.o === 'v' ? grid[plan.cj(t) * w + plan.ci(m)] : grid[plan.cj(m) * w + plan.ci(t)];
-    const inGlass = cellAt(T0 - 0.05) === WIN || cellAt(T1 + 0.05) === WIN;
-    if (inGlass) { add(A, Bv, 2.1, wallH - 0.1, T0, T1, COL.glass, 'glass'); add(A, Bv, wallH - 0.1, wallH, T0, T1, COL.dark, 'metal'); }
-    else add(A, Bv, 2.1, wallH, T0, T1, COL.wall, 'plaster');
+    // the sheet's opening can be cut wider than the door: the slot left between the frame and the wall is walled up, so
+    // no gap runs from the frame's head to the ceiling beside the door (only where a wall is found within 0.4 m; past
+    // that the wall simply ends there)
+    const reach = dir => { const t = dir < 0 ? T0 : T1; for (let k = 0; k < 4; k++) { const v = cellAt(t + dir * (k + 0.5) * cell); if (v === WALL || v === WIN) return t + dir * k * cell; } return t; };
+    const F0 = reach(-1), F1 = reach(1);
+    if (F0 < T0 - 1e-6) { add(A, Bv, 0, wallH, F0, T0, COL.wall, 'plaster', true); add(A, Bv, wallH, wallH + 0.03, F0, T0, COL.cap); }
+    if (F1 > T1 + 1e-6) { add(A, Bv, 0, wallH, T1, F1, COL.wall, 'plaster', true); add(A, Bv, wallH, wallH + 0.03, T1, F1, COL.cap); }
+    add(A, Bv, 2.1, wallH, T0, T1, COL.wall, 'plaster');
     add(A, Bv, wallH, wallH + 0.03, T0, T1, COL.cap);
-    // the finish of the wall round it carries on over the door (corridor stone, conference oak, bathroom marble)
-    if (!inGlass) for (const [id, u0, u1] of [[d.low, A - 0.025, A], [d.high, Bv, Bv + 0.025]]) {
+    // the finish of the wall round it carries on over the door, above the frame's head (corridor oak, conference oak,
+    // bathroom marble): a thin face like the rest of the wall, no dark block over the door
+    for (const [id, u0, u1] of [[d.low, A - 0.025, A], [d.high, Bv, Bv + 0.025]]) {
       const t = byId.get(id)?.type, top = wallH - 0.02;
       if (key === 'b') { if (t === 'hall' || t === 'tech') add(u0, u1, 2.12, top, T0, T1, '#D4D6D3', 'plaster'); }
-      else if (t === 'hall') add(u0, u1, 2.12, top, T0, T1, STONEP, 'concrete');
+      else if (t === 'hall') {
+        add(u0, u1, 2.2, top, F0, F1, OAKP, 'veneer');
+        if (F0 < T0 - 0.09) add(u0, u1, 0.08, 2.2, F0, T0 - 0.08, OAKP, 'veneer');      // the walled-up slots, clad like the wall
+        if (F1 > T1 + 0.09) add(u0, u1, 0.08, 2.2, T1 + 0.08, F1, OAKP, 'veneer');
+      }
       else if (t === 'conf') add(u0, u1, 2.12, Math.min(2.75, wallH - 0.12), T0, T1, OAKP, 'veneer');
       else if (t === 'wc') add(u0, u1, 2.12, Math.min(2.4, wallH - 0.2), T0, T1, COL.white, 'marble');
     }
-    const fc = d.wc ? COL.white : '#2B2F33', fm = d.wc ? 'gloss' : 'metal';            // dark graphite frame: the door reads apart from the oak walls
-    add(A - 0.02, Bv + 0.02, 2.04, 2.12, T0, T1, fc, fm);                      // frame head
-    add(A - 0.02, Bv + 0.02, 0, 2.12, T0, T0 + 0.06, fc, fm);                  // jambs
+    // the frame: dark walnut like the leaves (white in the washrooms), lining the opening through the wall's depth, and a
+    // casing on both faces of the wall, three pieces each: two jambs and the head across their tops
+    const fc = d.wc ? COL.white : '#4B3224', fm = d.wc ? 'gloss' : 'plain';
+    add(A - 0.02, Bv + 0.02, 2.04, 2.12, T0, T1, fc, fm);                      // lining: head
+    add(A - 0.02, Bv + 0.02, 0, 2.12, T0, T0 + 0.06, fc, fm);                  // and jambs
     add(A - 0.02, Bv + 0.02, 0, 2.12, T1 - 0.06, T1, fc, fm);
+    for (const [u0, u1] of [[A - 0.045, A], [Bv, Bv + 0.045]]) {
+      add(u0, u1, 0, 2.2, T0 - 0.08, T0, fc, fm);
+      add(u0, u1, 0, 2.2, T1, T1 + 0.08, fc, fm);
+      add(u0, u1, 2.12, 2.2, T0 - 0.08, T1 + 0.08, fc, fm);
+    }
   }
   const { holes, ceilHoles, lifts } = buildStairs(plan, shell, ceil, storeyH, wallH);
   // open sky over the terrace and the chiller roof
@@ -1172,7 +1586,10 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
     outer: for (; j1 < h; j1++) { for (let q = i; q < i1; q++) if (grid[j1 * w + q] !== v || used[j1 * w + q]) break outer; }
     for (let jj = j; jj < j1; jj++) used.fill(1, jj * w + i, jj * w + i1);
     const r = byId.get(v);
-    const fl = key === 'b' ? 'concrete' : r ? TYPES[r.type].floor : 'marble';           // basement: plain concrete throughout
+    // basement: plain concrete throughout; 9th and 10th floors: ceramic tiles in the offices, light grey paving outside
+    const top = key === '9' || key === '10';
+    const fl = key === 'b' ? 'concrete' : top && r && r.type === 'room' ? 'ceramic' : top && r && (r.type === 'terrace' || r.type === 'roof') ? 'ceramicT'
+      : r ? TYPES[r.type].floor : 'marble';
     shell.add(x0 + i * cell, x0 + i1 * cell, 0, 0.04, z0 + j * cell, z0 + j1 * cell, key === 'b' ? '#B9B7B1' : COL.white, fl);
   }
   for (const r of plan.rooms) {
@@ -1221,7 +1638,7 @@ export function facadeGeometry(key, wallH) {
     seg(lo, lo + 0.06, sill, top, MU, 'wall'); seg(hi - 0.06, hi, sill, top, MU, 'wall');
     for (let m = lo + 1.2; m < hi - 0.3; m += 1.2) seg(m - 0.03, m + 0.03, sill, top, MU, 'wall');
   }
-  for (const [a, b, c, d] of maskRects(plan, k => grid[k] === PARAPET)) {
+  for (const [a, b, c, d] of key === '10' ? maskRects(plan, k => grid[k] === PARAPET) : railStrips(plan)) {
     if (key === '10') B.add(a, c, 0, 1.1, b, d, W, 'wall');
     else railing((x0_, x1_, y0_, y1_, z0_, z1_, col, mat) => B.add(x0_, x1_, y0_, y1_, z0_, z1_, mat === 'plaster' ? W : col, mat === 'plaster' ? 'wall' : mat), a, b, c, d);
   }
@@ -1305,6 +1722,105 @@ function facadeRuns(plan) {
     }
   }
   return out;
+}
+// the offices' walls onto the terrace: a wall with a window of three panes, not glass from floor to ceiling.
+// The sheet draws that glass as a line of cells that steps by a cell here and there and breaks where a column or a door
+// was; built cell by cell that came out as bumps and slivers. Instead each room's side onto the terrace is one straight
+// wall, 0.2 m thick, its terrace face on the line the sheet draws most, running the room's whole side and on over the
+// ends of the partitions so neighbouring walls meet without a gap.
+export const TRIPLE = { sill: 0.85, top: 2.55, max: 2.7 };
+const frontCache = new WeakMap();
+function terraceFronts(plan) {
+  if (frontCache.has(plan)) return frontCache.get(plan);
+  const { grid, w, h, rooms, band, x0, z0, cell } = plan, T = new Set(rooms.filter(r => r.type === 'terrace').map(r => r.id));
+  const out = [];
+  out.consumed = new Set();
+  frontCache.set(plan, out);
+  if (!T.size) return out;
+  // [di, dj] towards the terrace, the face as the outside names it
+  const DIRS = [[0, 1, 'front'], [0, -1, 'back'], [1, 0, 'right'], [-1, 0, 'left']];
+  const groups = new Map();
+  for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
+    const k = j * w + i; if (grid[k] !== WIN || band[k]) continue;
+    for (const [di, dj, face] of DIRS) {
+      if (!T.has(grid[k + dj * w + di])) continue;
+      let room = 0;                                                     // the room behind it (the glass can be two cells deep)
+      for (let q = 1; q <= 4; q++) {
+        const v = grid[(j - dj * q) * w + i - di * q];
+        if (isRoom(v) && !T.has(v)) { room = v; break; }
+        if (v !== WIN) break;
+      }
+      if (!room) continue;
+      const id = room + face;
+      if (!groups.has(id)) groups.set(id, { room, face, di, dj, along: [], across: [] });
+      const g = groups.get(id); g.along.push(dj ? i : j); g.across.push(dj ? j : i);
+    }
+  }
+  const at = (u, t, horiz) => horiz ? grid[t * w + u] : grid[u * w + t];
+  for (const g of groups.values()) {
+    const horiz = g.dj !== 0, side = horiz ? g.dj : g.di;
+    const across = g.across.sort((p, q) => p - q), line = across[across.length >> 1];
+    let u0 = Math.min(...g.along), u1 = Math.max(...g.along);
+    const room0 = u0, room1 = u1;
+    // on over the glass, wall and corner cells of the same line (partition ends, the corner with the next side)
+    const solid = u => { const v = at(u, line, horiz); return v === WIN || v === WALL; };
+    for (let q = 0; q < 6 && solid(u0 - 1); q++) u0--;
+    for (let q = 0; q < 6 && solid(u1 + 1); q++) u1++;
+    const o0 = horiz ? x0 : z0, t0 = horiz ? z0 : x0;
+    const lo = o0 + u0 * cell, hi = o0 + (u1 + 1) * cell;
+    const outer = t0 + (side > 0 ? line + 1 : line) * cell, inner = outer - side * 0.2;
+    const [p, q] = [Math.min(outer, inner), Math.max(outer, inner)];
+    const f = { horiz, side, face: g.face, room: g.room, lo, hi, wins: [] };
+    Object.assign(f, horiz ? { a: lo, b: p, c: hi, d: q } : { a: p, b: lo, c: q, d: hi });
+    // the windows: in the middle of the room's side, two where the side is long
+    const wl = o0 + room0 * cell, wh = o0 + (room1 + 1) * cell, len = wh - wl, n = len > 7 ? 2 : 1, slot = len / n, ww = Math.min(TRIPLE.max, slot - 0.9);
+    if (ww >= 1.2) for (let k = 0; k < n; k++) { const m = wl + slot * (k + 0.5); f.wins.push([m - ww / 2, m + ww / 2]); }
+    out.push(f);
+    // the sheet's glass cells this wall stands in no longer draw as glass
+    for (let u = u0; u <= u1; u++) for (let t = line - 3; t <= line + 3; t++) {
+      const kk = horiz ? t * w + u : u * w + t;
+      if (grid[kk] === WIN) out.consumed.add(kk);
+    }
+  }
+  return out;
+}
+// for the outside of the 9th floor: where those windows are, per face (along x for front/back, along z for the sides)
+export function terraceWindows(key) {
+  return terraceFronts(getPlan(key)).flatMap(f => f.wins.map(([s0, s1]) => ({ face: f.face, s0, s1 })));
+}
+// the parapet strips as straight runs, one to a side: the sheet draws the terrace edge in rows of uneven length, which
+// as rectangles made two or three railings side by side. Rows that touch are joined into one strip, and a strip's
+// end is brought to the middle of the strip it meets at a corner.
+function railStrips(plan, toCorners = true) {
+  const rs = maskRects(plan, k => plan.grid[k] === PARAPET).map(([a, b, c, d]) => ({ a, b, c, d, horiz: c - a >= d - b }));
+  const strips = [];
+  for (const horiz of [true, false]) {
+    const left = rs.filter(r => r.horiz === horiz);
+    while (left.length) {
+      const s = { ...left.pop() };
+      for (let grown = true; grown;) {
+        grown = false;
+        for (let q = left.length - 1; q >= 0; q--) {
+          const r = left[q];
+          if (r.a <= s.c + 1e-6 && s.a <= r.c + 1e-6 && r.b <= s.d + 1e-6 && s.b <= r.d + 1e-6) {
+            s.a = Math.min(s.a, r.a); s.b = Math.min(s.b, r.b); s.c = Math.max(s.c, r.c); s.d = Math.max(s.d, r.d);
+            left.splice(q, 1); grown = true;
+          }
+        }
+      }
+      strips.push(s);
+    }
+  }
+  const mid = s => s.horiz ? (s.b + s.d) / 2 : (s.a + s.c) / 2;
+  if (toCorners) for (const s of strips) for (const t of strips) {
+    if (s.horiz === t.horiz) continue;
+    // s runs along [lo, hi]; t runs across it, along [p0, p1], with its middle line at m
+    const m = mid(t), [lo, hi] = s.horiz ? ['a', 'c'] : ['b', 'd'], [p0, p1] = s.horiz ? ['b', 'd'] : ['a', 'c'];
+    if (t[p0] > mid(s) + 0.6 || t[p1] < mid(s) - 0.6) continue;                // t does not reach s's line
+    if (Math.abs(s[lo] - m) < 0.6) s[lo] = m;
+    if (Math.abs(s[hi] - m) < 0.6) s[hi] = m;
+  }
+  return strips.map(s => [s.a, s.b, s.c, s.d]);
 }
 // the terrace's edge is a railing, as outside: a low kerb, gold posts, bars and a handrail along the middle of the strip
 function railing(add, a, b, c, d, H = 1.1) {
@@ -1500,8 +2016,31 @@ function buildStairs(plan, shell, ceil, H, wallH) {
     B(0, 0.12, dv0, dv1, 2.15, wallH, COL.wall, 'plaster');
     B(-0.04, 0.0, dv0 - 0.06, dv0, 0, 2.2, COL.gold, 'metal'); B(-0.04, 0.0, dv1, dv1 + 0.06, 0, 2.2, COL.gold, 'metal');
     B(-0.04, 0.0, dv0 - 0.06, dv1 + 0.06, 2.15, 2.22, COL.gold, 'metal');
-    B(-0.03, 0.0, dv1 + 0.1, dv1 + 0.18, 1.0, 1.22, COL.black, 'gloss');                     // call button
-    B(0, run, lv0, lv1, wallH, wallH + 0.05, COL.cap);
+    // the opening through the lobby wall in front is closed over the door like the shaft wall: a lintel the wall's
+    // depth (it was open to the ceiling), and a stone surround round the door on the lobby face, a shade darker than the
+    // wall so the lift reads
+    const nv0 = Wd / 2 - 0.45, nv1 = Wd / 2 + 0.45, SR = 0.16;
+    // how deep the lobby wall either side of the door stands in front of the shaft (the door was cut through it)
+    const wallAt = (u, v) => { const [x, z] = W2(u, v), i = plan.ci(x), j = plan.cj(z); return i >= 0 && j >= 0 && i < plan.w && j < plan.h && plan.grid[j * plan.w + i] === WALL; };
+    // (the two sides often differ by a cell or two: the lintel goes out to the deeper one, so neither leaves a slot)
+    const depth = v => { let d = 0; while (d < 0.6 && wallAt(-d - 0.05, v)) d += 0.1; return d; };
+    const nd = Math.round(Math.max(depth(nv0 - 0.05), depth(nv1 + 0.05)) * 10) / 10;
+    const sf = -nd - 0.045;
+    if (nd > 0) {
+      B(-nd, 0, nv0, nv1, 2.22, wallH, COL.wall, 'plaster');
+      B(-nd, 0, nv0, nv1, wallH, wallH + 0.03, COL.cap);
+      if (dv0 - 0.06 > nv0) { B(-nd, 0, nv0, dv0 - 0.06, 0, 2.22, COL.wall, 'plaster'); B(-nd, 0, dv1 + 0.06, nv1, 0, 2.22, COL.wall, 'plaster'); }
+      // clad like the lobby wall beside it (the panels run on over the door), so the lintel is one with the wall
+      if (plan.key !== 'b') B(-nd - 0.025, -nd, nv0, nv1, 2.22 + SR, wallH - 0.02, OAKP, 'veneer');
+    }
+    B(sf, -nd, nv0 - SR, nv0, 0, 2.22 + SR, COL.liftRim); B(sf, -nd, nv1, nv1 + SR, 0, 2.22 + SR, COL.liftRim);
+    B(sf, -nd, nv0, nv1, 2.22, 2.22 + SR, COL.liftRim);
+    B(sf - 0.005, -nd, nv1 + SR + 0.08, nv1 + SR + 0.16, 1.0, 1.22, COL.black, 'gloss');       // call button, on the wall beside it
+    // the shaft is closed on top: a light slab over the cabin like a ceiling, a thin dark edge like every wall top (all
+    // dark it read from above as an open hole)
+    B(0, run, lv0, lv1, wallH, wallH + 0.05, COL.wall, 'plaster');
+    B(0, run, lv0, lv0 + 0.12, wallH + 0.05, wallH + 0.06, COL.cap); B(0, run, lv1 - 0.12, lv1, wallH + 0.05, wallH + 0.06, COL.cap);
+    B(0, 0.12, lv0, lv1, wallH + 0.05, wallH + 0.06, COL.cap); B(run - 0.12, run, lv0, lv1, wallH + 0.05, wallH + 0.06, COL.cap);
     B(0.12, run - 0.12, lv0 + 0.12, lv0 + 0.14, 0, wallH - 0.4, COL.steel, 'metal');
     B(0.12, run - 0.12, lv1 - 0.14, lv1 - 0.12, 0, wallH - 0.4, COL.steel, 'metal');
     B(run - 0.14, run - 0.12, lv0 + 0.2, lv1 - 0.2, 0.9, 2.1, COL.mirror, 'mirror');
@@ -1555,9 +2094,10 @@ function decorate(plan, shell, wallH) {
       }
       if (R.r.type === 'wc') { add(A0, A1, 0, Math.min(2.4, wallH - 0.2), COL.white, 'marble'); continue; }
       if (R.r.type === 'conf') { add(A0, A1, 0, top, OAKP, 'veneer'); continue; }
-      // corridor: dark stone strips beside doors and corners, light oak between with black geometric inlay
+      // corridor: light marble strips beside doors and corners (the dark walnut frames read against them; dark
+      // stone there made each door a black block), light oak between with black geometric inlay
       const full = wallH - 0.02, ends = len >= 2.2 ? 0.45 : 0;
-      if (ends) { add(A0, A0 + ends, 0.08, full, STONEP, 'concrete'); add(A1 - ends, A1, 0.08, full, STONEP, 'concrete'); }
+      if (ends) { add(A0, A0 + ends, 0.08, full, STONEL, 'marble'); add(A1 - ends, A1, 0.08, full, STONEL, 'marble'); }
       const P0 = A0 + ends, P1 = A1 - ends;
       if (P1 - P0 > 0.1) {
         add(P0, P1, 0.08, full, OAKP, 'veneer');

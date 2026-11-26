@@ -2,7 +2,7 @@
 // Geometry comes from the cadastral plans (chizma.pdf): wing 6.70 m + main block 42.40 x 14.10 m. Storey heights from the DWG.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { TYPES, MODELS, ROOF10, FLANK_WINS, EAST_WINS, WING_WINS, getPlan, interiorGeometry, nearestFree, findPath, drawMap, spawnPoint, facadeGeometry, planOutline, planCover, planRooms, planFloorOutline } from './interior.js';
+import { TYPES, MODELS, ROOF10, FLANK_WINS, EAST_WINS, WING_WINS, TOWER_E9, terraceSpots, getPlan, interiorGeometry, nearestFree, findPath, drawMap, spawnPoint, facadeGeometry, planOutline, planCover, planRooms, planFloorOutline, terraceWindows, TRIPLE } from './interior.js';
 
 // light build: Lambert shading (no PBR, no environment map, no shadow maps) — the maket has to run on ordinary laptops
 // and phones; PBR-only options are dropped so callers can keep passing them
@@ -109,7 +109,8 @@ export async function initMaket({ img, openImages }) {
     t.userData.canvas = c;
     return t;
   }
-  const C = { white: '#F3F2EE', groove: '#DEDBD3', frame: '#E7E4DD', mull: '#4E5B68', rail: '#9FA8AE', gold: '#C9A04A', goldLine: '#8F6D2A' };
+  const C = { white: '#F3F2EE', groove: '#DEDBD3', frame: '#E7E4DD', mull: '#4E5B68', rail: '#9FA8AE', gold: '#C9A04A', goldLine: '#8F6D2A',
+    span: '#3A4757', spanJoint: '#2C3643' };
 
   function glassRegion(g, x0, x1, h, mullion, spandrel) {
     const w = x1 - x0;
@@ -126,11 +127,15 @@ export async function initMaket({ img, openImages }) {
     g.fillRect(x0, h - 0.05, w, 0.05);
   }
   // every window of the building is this one (the sheets' 1.5 m window); `at`: their centres
+  // (as on the building: a window column is one blue-grey strip from storey to storey, a panel under and over each window)
   function drawWindows(g, w, h, at, { ww = 1.5, y0 = 0.5, y1 = 3.0 } = {}) {
     g.fillStyle = C.white; g.fillRect(0, 0, w, h);
+    g.fillStyle = C.groove; g.fillRect(0, 0, w, 0.04);
     for (const cx of at) {
       g.fillStyle = C.groove; g.fillRect(cx - ww / 2 - 0.22, 0, 0.04, h); g.fillRect(cx + ww / 2 + 0.18, 0, 0.04, h);
-      g.fillStyle = C.frame; g.fillRect(cx - ww / 2 - 0.1, y0 - 0.1, ww + 0.2, y1 - y0 + 0.2);
+      g.fillStyle = C.span; g.fillRect(cx - ww / 2 - 0.1, 0, ww + 0.2, h);
+      g.fillStyle = C.spanJoint; g.fillRect(cx - ww / 2 - 0.1, 0, ww + 0.2, 0.025);
+      g.fillStyle = C.mull; g.fillRect(cx - ww / 2 - 0.1, y0 - 0.1, ww + 0.2, y1 - y0 + 0.2);
       const gr = g.createLinearGradient(0, y0, 0, y1);
       gr.addColorStop(0, '#252F39'); gr.addColorStop(1, '#4A5763');
       g.fillStyle = gr; g.fillRect(cx - ww / 2, y0, ww, y1 - y0);
@@ -139,7 +144,6 @@ export async function initMaket({ img, openImages }) {
       g.fillStyle = C.rail; g.fillRect(cx - ww / 2 - 0.05, y0 + 0.9, ww + 0.1, 0.05);
       for (let r = cx - ww / 2; r <= cx + ww / 2 + 1e-3; r += 0.11) g.fillRect(r - 0.012, y0, 0.024, 0.9);
     }
-    g.fillStyle = C.groove; g.fillRect(0, 0, w, 0.04);
   }
   const even = (w, n) => Array.from({ length: n }, (_, k) => (k + 0.5) * w / n);
   const W_T = XT - XW, W_M = X1 - XT, W_W = XW - X0, D = ZF - ZB, D_W = ZWF - ZWB;
@@ -152,8 +156,7 @@ export async function initMaket({ img, openImages }) {
   const W_FL = W_T / 2 - HW;                          // each flank bay
   T.towerCenter = canvasTex(HW * 2, FH, (g, w, h) => {
     g.fillStyle = C.white; g.fillRect(0, 0, w, h);
-    glassRegion(g, 0.85, w - 0.85, h, 1.1, 0.0);
-    g.fillStyle = C.white; g.fillRect(0.85, h - 0.32, w - 1.7, 0.32);   // slab band between storeys
+    glassRegion(g, 0.85, w - 0.85, h, 1.1, 0.0);                       // one curtain wall from storey to storey, no slab band
   });
   // each pair stands towards the centre bay; the texture of the back runs the other way
   T.flankA = canvasTex(W_FL, FH, (g, w, h) => drawWindows(g, w, h, FLANK_WINS));
@@ -172,6 +175,19 @@ export async function initMaket({ img, openImages }) {
   };
   T.lobbyFront = canvasTex(ENT.x1 - ENT.x0, LOBBY_H, (g, w, h) => lobbyFace(g, w, h, true));
   T.towerSide = canvasTex(D, FH, (g, w, h) => drawWindows(g, w, h, even(w, 4)));
+  // east wall of the tower over the main block: on the 9th floor one window onto the front terrace (u runs from the
+  // street face back), on the 10th a plain wall, as on the sheets
+  T.towerSide9 = canvasTex(D, FH, (g, w, h) => {
+    // the terrace door, the same as in the cut view: 1.3 m, a dark walnut leaf in a dark frame, gold handle
+    drawWindows(g, w, h, []);
+    const a = ZF - (TOWER_E9[1] + 0.1), b = ZF - (TOWER_E9[0] - 0.1), top = 2.45;
+    g.fillStyle = '#2B211B'; g.fillRect(a - 0.06, 0, b - a + 0.12, top + 0.06);
+    g.fillStyle = '#5A3B29'; g.fillRect(a + 0.04, 0.02, b - a - 0.08, top - 0.06);
+    g.fillStyle = '#4A3022'; g.fillRect(a + 0.16, 0.2, b - a - 0.32, top - 0.45);
+    g.fillStyle = C.gold; g.fillRect(b - 0.2, 0.98, 0.12, 0.03);                        // handle
+    g.fillStyle = '#E4E1DA'; g.fillRect(a - 0.12, top + 0.06, b - a + 0.24, 0.06);    // head
+  });
+  T.towerSide10 = canvasTex(D, FH, (g, w, h) => drawWindows(g, w, h, []));
   T.wingFront = canvasTex(W_W, FH, (g, w, h) => glassRegion(g, 0, w, h, 1.1, 0.8));
   // west side: solid wall where the rooms are, a strip of glass towards the street (a = where the glass starts)
   const sideFace = (g, w, h, a) => {
@@ -182,8 +198,28 @@ export async function initMaket({ img, openImages }) {
   T.wingSide = canvasTex(D_W, FH, (g, w, h) => sideFace(g, w, h, SG - ZWB));
   T.headSide = canvasTex(SH.z1 - SH.z0, FH, (g, w, h) => sideFace(g, w, h, SG - SH.z0));
   T.wingBack = canvasTex(W_W, FH, (g, w, h) => drawWindows(g, w, h, WING_WINS.map(c => w - c)));   // a window either side of the gold strip
-  T.glass9 = canvasTex(X9 - XT, FH, (g, w, h) => glassRegion(g, 0, w, h, 1.5, 0.35));
-  T.glass9s = canvasTex(ZF9 - ZB9, FH, (g, w, h) => glassRegion(g, 0, w, h, 1.5, 0.35));
+  // 9th floor offices behind the terrace: a plain wall with one window of three panes to each room (the same windows
+  // as in the cut view; u: where a window's ends fall on this face)
+  const T9 = terraceWindows('9');
+  const wall9 = (len, face, u) => canvasTex(len, FH, (g, w, h) => {
+    g.fillStyle = C.white; g.fillRect(0, 0, w, h);
+    g.fillStyle = C.groove; g.fillRect(0, h - 0.05, w, 0.05);
+    const { sill, top } = TRIPLE;
+    for (const t of T9.filter(t => t.face === face)) {
+      const a = Math.min(u(t.s0), u(t.s1)), b = Math.max(u(t.s0), u(t.s1));
+      const gr = g.createLinearGradient(0, sill, 0, top);
+      gr.addColorStop(0, '#45525F'); gr.addColorStop(1, '#26303B');
+      g.fillStyle = gr; g.fillRect(a, sill, b - a, top - sill);
+      g.fillStyle = '#2E343A';
+      g.fillRect(a - 0.04, sill - 0.04, b - a + 0.08, 0.1); g.fillRect(a - 0.04, top - 0.06, b - a + 0.08, 0.1);
+      g.fillRect(a - 0.04, sill, 0.1, top - sill); g.fillRect(b - 0.06, sill, 0.1, top - sill);
+      for (const k of [1, 2]) g.fillRect(a + (b - a) * k / 3 - 0.03, sill, 0.06, top - sill);
+      g.fillStyle = '#E4E1DA'; g.fillRect(a - 0.12, sill - 0.1, b - a + 0.24, 0.06);           // stone sill
+    }
+  });
+  T.glass9 = wall9(X9 - XT, 'front', x => x - XT);
+  T.glass9b = wall9(X9 - XT, 'back', x => X9 - x);
+  T.glass9s = wall9(ZF9 - ZB9, 'right', z => ZF9 - z);
   // air-cooled chiller casing: light steel panels, dark condenser louvres along the long sides
   const chillerFace = (g, w, h, louvre) => {
     g.fillStyle = '#CDD1D4'; g.fillRect(0, 0, w, h);
@@ -255,6 +291,24 @@ export async function initMaket({ img, openImages }) {
         g.stroke();
       }
     }, { px: 200 });
+    // ceramic floor tiles, 60 × 60 cm, straight 3 mm grout: warm light beige in the offices, warm light grey outside on
+    // the terrace. Each tile a touch different in tone, a faint mottle, nothing that reads as dirt.
+    const ceramic = (base, grout) => canvasTex(1.2, 1.2, (g, w, h) => {
+      const [r0, g0, b0] = base;
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+        const d = (i * 2 + j) % 3 * 3 - 3;
+        g.fillStyle = `rgb(${r0 + d},${g0 + d},${b0 + d})`; g.fillRect(i * 0.6, j * 0.6, 0.6, 0.6);
+        for (let k = 0; k < 260; k++) {
+          const a = 0.025 + Math.random() * 0.04;
+          g.fillStyle = Math.random() < 0.5 ? `rgba(255,255,255,${a})` : `rgba(120,110,95,${a})`;
+          const s = 0.01 + Math.random() * 0.05; g.fillRect(i * 0.6 + Math.random() * 0.6, j * 0.6 + Math.random() * 0.6, s, s);
+        }
+      }
+      g.fillStyle = grout;
+      for (const t of [0, 0.6, 1.2]) { g.fillRect(t - 0.0015, 0, 0.003, h); g.fillRect(0, t - 0.0015, w, 0.003); }
+    }, { px: 420 });
+    T.ceramic = ceramic([226, 216, 200], '#BDB3A4');
+    T.ceramicT = ceramic([206, 202, 196], '#9F9A93');
     T.cgrid = canvasTex(1, 1, (g, w, h) => {
       g.fillStyle = '#0B0C0E'; g.fillRect(0, 0, w, h);
       g.strokeStyle = '#3A3E44'; g.lineWidth = 0.012;
@@ -282,19 +336,27 @@ export async function initMaket({ img, openImages }) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = C.white; g.fillRect(0, 0, c.width, c.height);
     g.fillStyle = C.groove; g.fillRect(0, c.height - 6, c.width, 6);
-    const cx = c.width / 2, ey = c.height * 0.3;
-    g.fillStyle = C.gold;
-    g.beginPath(); g.moveTo(cx, ey - 70); g.lineTo(cx + 26, ey + 40); g.lineTo(cx - 26, ey + 40); g.closePath(); g.fill();
-    g.fillRect(cx - 52, ey + 4, 14, 36); g.fillRect(cx + 38, ey + 4, 14, 36);
-    g.font = '600 64px "Space Grotesk", system-ui, sans-serif';
+    // as on the building: a dark emblem (a tower of vertical fins) over dark "ORDER PLAZA" lettering
+    const cx = c.width / 2, ey = c.height * 0.36, ink = '#2A2F35';
+    g.fillStyle = ink;
+    for (const [dx, hh] of [[-30, 58], [-18, 74], [-6, 92], [6, 92], [18, 74], [30, 58]]) {
+      g.beginPath(); g.moveTo(cx + dx - 4, ey + 40); g.lineTo(cx + dx + 4, ey + 40); g.lineTo(cx + dx + 1, ey + 40 - hh); g.lineTo(cx + dx - 1, ey + 40 - hh); g.closePath(); g.fill();
+    }
+    g.fillRect(cx - 40, ey + 40, 80, 6);
+    g.font = '700 66px "Space Grotesk", system-ui, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    try { g.letterSpacing = '6px'; } catch (e) {}
-    g.fillStyle = '#A7802F';
-    g.fillText('ORDER PLAZA', cx, c.height * 0.64);
-    g.font = '500 26px "Space Grotesk", system-ui, sans-serif';
     try { g.letterSpacing = '8px'; } catch (e) {}
-    g.fillText('BUSINESS CENTER', cx, c.height * 0.78);
+    g.fillText('ORDER PLAZA', cx, c.height * 0.7);
   }, { flip: false, px: 80 });
+  // the tower's attic: white stone panels, 1.2 m wide, two courses
+  const atticFace = (g, w, h) => {
+    g.fillStyle = C.white; g.fillRect(0, 0, w, h);
+    g.fillStyle = C.groove;
+    for (let x = 1.2; x < w; x += 1.2) g.fillRect(x - 0.015, 0, 0.03, h);
+    g.fillRect(0, h / 2 - 0.015, w, 0.03); g.fillRect(0, 0, w, 0.06);
+  };
+  T.attic = canvasTex(XT - XW + 0.4, 2.2, atticFace);
+  T.atticSide = canvasTex(D + 2.1, 2.2, atticFace);
   const tile = canvasTex(5, 5, (g, w, h) => {
     g.fillStyle = '#ECEAE4'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#DCD8CF'; for (let i = 0; i < 5; i++) { g.fillRect(i, 0, 0.02, h); g.fillRect(0, i, w, 0.02); }
@@ -317,9 +379,10 @@ export async function initMaket({ img, openImages }) {
     crown: std({ map: T.crown }),
     mainFront: facade(T.mainFront), mainSide: facade(T.mainSide),
     towerCenter: facade(T.towerCenter), flankA: facade(T.flankA), flankB: facade(T.flankB), towerSide: facade(T.towerSide),
+    attic: facade(T.attic), atticSide: facade(T.atticSide), towerSide9: facade(T.towerSide9), towerSide10: facade(T.towerSide10), railSteel: std({ color: '#AEB5BA' }),
     wingFront: facade(T.wingFront),
     wingSide: facade(T.wingSide), headSide: facade(T.headSide), wingBack: facade(T.wingBack),
-    glass9: facade(T.glass9),
+    glass9: facade(T.glass9), glass9b: facade(T.glass9b),
     glass9s: facade(T.glass9s),
     chiller: facade(T.chiller), chillerEnd: facade(T.chillerEnd), chillerTop: std({ color: '#4A5056' }),
     fan: std({ color: '#2C3136' }),
@@ -392,6 +455,10 @@ export async function initMaket({ img, openImages }) {
     }
     g.add(fan);
   }
+  // tower flank piers: how far they stand out, and their centres from the flank's outer end (by the corner fin, then
+  // in each gap between two windows; a window with its frame is 1.7 m wide)
+  const PIER = 0.4;
+  const PIER_AT = [0.35, ...FLANK_WINS.slice(1).map((c, i) => (FLANK_WINS[i] + c) / 2)];
   // 2..10
   for (let n = 2; n <= NF; n++) {
     const g = floors[n].grp, y0 = base(n), y1 = y0 + fh(n);
@@ -408,32 +475,30 @@ export async function initMaket({ img, openImages }) {
     // gold strip: on the front at the right end of the wing glass, up against the tower's corner fin; all the way to the top
     g.add(box(XW - 1.7, XW - 0.2, y0, y1, ZWF, ZWF + 0.12, M.gold));
     g.add(box(X0 + W_W / 2 - 0.75, X0 + W_W / 2 + 0.75, y0, y1, ZWB - 0.12, ZWB, M.gold));   // at the back: in the middle, between the windows
-    g.add(box(XW, XT, y0, y1, ZB, ZF, faces(M.towerSide, M.white, M.white, M.white)));
+    g.add(box(XW, XT, y0, y1, ZB, ZF, faces(n === NF ? M.towerSide10 : n === 9 ? M.towerSide9 : M.towerSide, M.white, M.white, M.white)));
     const cx = (XW + XT) / 2;
     // step 2: flank bays 0.7 m proud of the wing / main block; step 1: centre bay BAY m proud
     g.add(box(XW, cx - HW, y0, y1, ZF - 0.01, ZF + 0.65, faces(M.white, M.white, M.flankA, M.white)));
     g.add(box(cx + HW, XT, y0, y1, ZF - 0.01, ZF + 0.65, faces(M.white, M.white, M.flankB, M.white)));
     g.add(box(cx - HW, cx + HW, y0, y1, ZF - 0.01, ZF + BAY, faces(M.white, M.white, M.towerCenter, M.white)));
     for (const x of [cx - HW, cx + HW]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZF + 0.6, ZF + BAY + 0.2, M.white));   // framing fins
-    for (const x of [XW, XT]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZF, ZF + 0.85, M.white));
+    for (const x of [XW, XT]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZF, ZF + 0.65 + PIER, M.white));
+    // the flanks' windows sit between white piers standing out of the face (as in the renders), front and back
+    g.add(instBoxes(0.4, y1 - y0, PIER, M.white, PIER_AT.flatMap(u => [XW + u, XT - u]).flatMap(x =>
+      [[x, (y0 + y1) / 2, ZF + 0.65 + PIER / 2], [x, (y0 + y1) / 2, ZB - 0.65 - PIER / 2]])));
     // the back of the tower is the same as its front: flanks, centre bay, fins
     g.add(box(XW, cx - HW, y0, y1, ZB - 0.65, ZB + 0.01, faces(M.white, M.white, M.white, M.flankB)));
     g.add(box(cx + HW, XT, y0, y1, ZB - 0.65, ZB + 0.01, faces(M.white, M.white, M.white, M.flankA)));
     g.add(box(cx - HW, cx + HW, y0, y1, ZB - BAY, ZB + 0.01, faces(M.white, M.white, M.white, M.towerCenter)));
     for (const x of [cx - HW, cx + HW]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZB - BAY - 0.2, ZB - 0.6, M.white));
-    for (const x of [XW, XT]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZB - 0.85, ZB, M.white));
+    for (const x of [XW, XT]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZB - 0.65 - PIER, ZB, M.white));
     if (n <= 8) {
       g.add(box(XT, X1, y0, y1, ZB, ZF, faces(M.mainSide, M.white, M.mainFront, M.mainFront)));
       const p = PIL.flatMap(x => { const px = x + (x === XT ? 0.25 : x === X1 ? -0.25 : 0), py = y0 + fh(n) / 2; return [[px, py, ZF + 0.11], [px, py, ZB - 0.11]]; });
-      g.add(instBoxes(0.5, fh(n), 0.22, M.white, p));
-      for (const gx of [XT + 9, XT + 21]) {                // in the piers between two windows
-        g.add(box(gx - 0.7, gx + 0.7, y0, y1, ZF + 0.22, ZF + 0.34, M.gold));
-        g.add(box(gx - 0.7, gx + 0.7, y0, y1, ZB - 0.34, ZB - 0.22, M.gold));
-      }
-      g.add(box(X1, X1 + 0.12, y0, y1, -0.7, 0.7, M.gold));
+      g.add(instBoxes(0.5, fh(n), 0.22, M.white, p));   // plain white piers: the main block has no gold strips (photo)
       if (n === 8) g.add(box(XT, X1 + 0.3, y1 - 0.45, y1, ZB - 0.3, ZF + 0.4, M.white)); // cornice
     } else if (n === 9) {
-      g.add(box(XT, X9, y0, y1, ZB9, ZF9, faces(M.glass9s, M.white, M.glass9, M.glass9)));
+      g.add(box(XT, X9, y0, y1, ZB9, ZF9, faces(M.glass9s, M.white, M.glass9, M.glass9b)));
       // terrace deck, gold railing and planters around the setback
       g.add(box(XT, X1, y0, y0 + 0.08, TB9, TF9, M.deck));
       g.add(box(XT, X1, y0 - 0.25, y0, TB9, ZB, M.white)); g.add(box(XT, X1, y0 - 0.25, y0, ZF, TF9, M.white));   // slab edge
@@ -445,9 +510,7 @@ export async function initMaket({ img, openImages }) {
       for (let x = XT + 0.6; x <= X1; x += 1.4) posts.push([x, y0 + 0.6, TF9], [x, y0 + 0.6, TB9]);
       for (let z = TB9; z <= TF9; z += 1.4) posts.push([X1, y0 + 0.6, z]);
       g.add(instBoxes(0.06, 1.1, 0.06, M.rail, posts));
-      const spots = [];
-      for (let x = XT + 1.6; x < X1 - 0.8; x += 4.4) spots.push([x, ZF - 0.6], [x, ZB + 0.6]);
-      for (let z = ZB + 3; z < ZF - 2; z += 4.4) spots.push([X1 - 0.6, z]);
+      const spots = terraceSpots();                         // the same planters as the cut view's
       g.add(instBoxes(0.7, 0.55, 0.7, M.white, spots.map(([x, z]) => [x, y0 + 0.36, z])));
       terracePlants = spots.map(([x, z], i) => ({ m: 'plant', x, z, rot: i * 1.7, y: y0 + 0.62, s: 2.4, v: i }));
       // 9th roof slab: a canopy over the terrace, a little smaller than it, on slender columns
@@ -458,6 +521,20 @@ export async function initMaket({ img, openImages }) {
       for (let x = XT + 4.5; x < RX; x += 9) cols.push([x, (y0 + y1) / 2, RF - 0.3], [x, (y0 + y1) / 2, RB + 0.3]);
       cols.push([RX - 0.3, (y0 + y1) / 2, RF - 0.3], [RX - 0.3, (y0 + y1) / 2, RB + 0.3]);
       g.add(instBoxes(0.22, y1 - y0, 0.22, M.white, cols));
+      // the roof over the terrace is walkable: a steel railing round its open edges (front, back and east end), as on
+      // the building — posts, a mid rail and a handrail, 1.1 m high
+      {
+        const ty = y1 + 0.32, ex = RX - 0.12, ef = RF - 0.12, eb = RB + 0.12, x0r = XT + 0.05, rh = 1.1;
+        for (const yy of [ty + rh - 0.05, ty + 0.55]) {
+          g.add(box(x0r, ex + 0.025, yy, yy + 0.05, ef - 0.025, ef + 0.025, M.railSteel));
+          g.add(box(x0r, ex + 0.025, yy, yy + 0.05, eb - 0.025, eb + 0.025, M.railSteel));
+          g.add(box(ex - 0.025, ex + 0.025, yy, yy + 0.05, eb, ef, M.railSteel));
+        }
+        const rp = [], nx = Math.ceil((ex - x0r) / 1.5), nz = Math.ceil((ef - eb) / 1.5);
+        for (let k = 0; k <= nx; k++) { const x = x0r + (ex - x0r) * k / nx; rp.push([x, ty + rh / 2, ef], [x, ty + rh / 2, eb]); }
+        for (let k = 1; k < nz; k++) rp.push([ex, ty + rh / 2, eb + (ef - eb) * k / nz]);
+        g.add(instBoxes(0.05, rh, 0.05, M.railSteel, rp));
+      }
       for (let i = 0; i < 4; i++) {
         const sp = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.08, 1.8), M.solar);
         sp.position.set(XT + 3.2 + i * 5.2, y1 + 0.9, -1.2); sp.rotation.x = -0.4;
@@ -470,10 +547,15 @@ export async function initMaket({ img, openImages }) {
   {
     const g = floors[ROOF].grp, cx = (XW + XT) / 2;
     g.add(box(SH.x0 - 0.1, SH.x1 + 0.1, TOP_T, TOP_T + 0.3, SH.z0 - 0.1, SH.z1 + 0.1, M.white));   // stair head roof; the chiller roof stays open
-    g.add(box(XW, XT, TOP_T, TOP_T + 0.6, ZB - 0.85, ZF + 0.85, M.white));
+    // tower roof behind a panelled attic, flush with the piers, all round (as on the building); the crown rises out of it
+    const AT = 2.2, zf = ZF + 0.65 + PIER, zb = ZB - 0.65 - PIER;
+    g.add(box(XW - 0.2, XT + 0.2, TOP_T, TOP_T + 0.3, zb, zf, M.white));
+    g.add(box(XW - 0.2, XT + 0.2, TOP_T, TOP_T + AT, zf - 0.3, zf, faces(M.white, M.white, M.attic, M.white)));
+    g.add(box(XW - 0.2, XT + 0.2, TOP_T, TOP_T + AT, zb, zb + 0.3, faces(M.white, M.white, M.white, M.attic)));
+    g.add(box(XT - 0.1, XT + 0.2, TOP_T, TOP_T + AT, zb, zf, faces(M.atticSide, M.white, M.white, M.white)));
+    g.add(box(XW - 0.2, XW + 0.1, TOP_T, TOP_T + AT, zb, zf, faces(M.white, M.atticSide, M.white, M.white)));
     // logo crown: runs the whole depth of the tower, logo and lettering on the street face and on the back face
     g.add(box(cx - HW - 0.2, cx + HW + 0.2, TOP_T, TOP_T + 4.6, ZB - BAY - 0.2, ZF + BAY + 0.2, faces(M.white, M.white, M.crown, M.crown)));
-    g.add(box(cx - HW - 1.6, cx + HW + 1.6, TOP_T + 2.2, TOP_T + 2.5, ZB - BAY + 0.4, ZF + BAY - 0.4, M.white));
     // solar panels on the strips left and right of the crown
     for (const x of [XW + 2.1, XT - 2.1]) for (let j = 0; j < 4; j++) {
       const sp = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 1.8), M.solar);
@@ -538,6 +620,9 @@ export async function initMaket({ img, openImages }) {
     } else if (key === 'granite') {             // corridor floor: chevrons of light marble and speckled granite
       const t = T.granite.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 1.2, 1 / 2.2); t.offset.set(0, 0.5 + 0.1 / 2.2); t.needsUpdate = true;
       m = lambert({ vertexColors: true, map: t, roughness: 0.22, metalness: 0.05 });
+    } else if (key === 'ceramic' || key === 'ceramicT') {   // floor tiles in metres, the grid square to the building
+      const t = T[key].clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 1.2, 1 / 1.2); t.needsUpdate = true;
+      m = lambert({ vertexColors: true, map: t, roughness: 0.35 });
     } else if (key === 'veneer') {              // light oak veneer of the corridor render
       const t = T.veneer.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 1.2, 1 / 2.4); t.needsUpdate = true;
       m = lambert({ vertexColors: true, map: t, roughness: 0.6 });
