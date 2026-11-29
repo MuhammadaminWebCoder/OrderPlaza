@@ -3,7 +3,7 @@ export default function Brands({ home = false }) {
   return (
     <div className="brands">
       <a className="logo" href="#top" aria-label={home ? 'Order Plaza — bosh sahifa' : undefined}>
-        <img className="logo-img" src="assets/img/order-plaza-mark.webp" width="34" height="34" alt="" aria-hidden="true" />
+        <img className="logo-img" src="assets/img/order-plaza-mark.svg" width="34" height="34" alt="" aria-hidden="true" />
         <span><b>Order Plaza</b><small>Business center</small></span>
       </a>
       <span className="brand-x" aria-hidden="true">&times;</span>

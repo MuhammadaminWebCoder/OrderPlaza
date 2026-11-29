@@ -12,6 +12,7 @@
   --r:18px;
   --font-display:"Space Grotesk","Manrope",system-ui,sans-serif;
   --font-body:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-logo:Montserrat,"Segoe UI",system-ui,sans-serif;
   --font-mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
   --wrap:1280px; --gut:clamp(16px,4vw,40px);
   color-scheme:light;
@@ -61,8 +62,9 @@ p{margin:0 0 1em}
 
 /* logo */
 .logo{display:flex;align-items:center;gap:10px;text-decoration:none}
-.logo b{display:block;font-family:var(--font-display);font-weight:600;font-size:16px;line-height:1.1}
-.logo small{display:block;font:500 9.5px/1.3 var(--font-mono);letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+/* the wordmark as in the logo: ORDER PLAZA in Montserrat semibold, BUSINESS CENTER light and spaced wide */
+.logo b{display:block;font-family:var(--font-logo);font-weight:600;font-size:15px;line-height:1.1;letter-spacing:.02em;text-transform:uppercase}
+.logo small{display:block;margin-top:2px;font:400 8.5px/1.3 var(--font-logo);letter-spacing:.32em;text-transform:uppercase;color:var(--muted)}
 .mark{display:flex;align-items:flex-end;gap:3px;height:26px;flex:none}
 /* joint brand: Order Plaza × 3D Kadastr (partner) */
 .brands{display:flex;align-items:center;gap:12px;min-width:0;white-space:nowrap}

@@ -11,13 +11,13 @@
 <meta property="og:description" content="Yerto‘la + 10 qavat · 3D maket · ofislar ichida yurish · vizualizatsiyalar">
 <meta property="og:image" content="assets/img/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230A0F19'/%3E%3Crect x='8' y='12' width='4' height='13' rx='1' fill='%23fff'/%3E%3Crect x='14' y='6' width='4' height='19' rx='1' fill='%23D2A954'/%3E%3Crect x='20' y='15' width='4' height='10' rx='1' fill='%2330D873'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000'%3E%3Crect width='1000' height='1000' rx='200' fill='%23202342'/%3E%3Cpath transform='translate(237.5 92) scale(1)' fill='%23F1ECE6' d='M248 118 L248 520 C248 660 170 765 0 846 C105 780 185 660 185 500 L185 156 Q188 122 228 118 Z M310 2 L310 600 C310 705 235 775 92 822 C185 760 260 660 260 520 L260 40 Q262 4 310 2 Z M387 118 L387 520 C387 660 465 765 635 846 C530 780 450 660 450 500 L450 156 Q447 122 407 118 Z M325 2 L325 600 C325 705 400 775 543 822 C450 760 375 660 375 520 L375 40 Q373 4 325 2 Z M317.5 646 C310 700 280 760 232 786 Q317.5 772 403 786 C355 760 325 700 317.5 646 Z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@500&family=Montserrat:wght@400;600&display=swap">
 <link rel="preload" as="image" type="image/webp" href="assets/img/hero-1400.webp"
       imagesrcset="assets/img/hero-800.webp 800w, assets/img/hero-1400.webp 1400w, assets/img/hero-2200.webp 2200w, assets/img/hero-2800.webp 2800w" imagesizes="100vw" fetchpriority="high">
-<link rel="preload" as="image" type="image/webp" href="assets/img/order-plaza-mark.webp">
+<link rel="preload" as="image" type="image/svg+xml" href="assets/img/order-plaza-mark.svg">
 <link rel="preload" as="image" type="image/webp" href="assets/img/cloud-1.webp">
 <link rel="preload" as="image" type="image/webp" href="assets/img/cloud-3.webp">
 <style>
@@ -37,7 +37,7 @@ html:not(.is-preloading) .preloader:not(.is-open){display:none}
 @keyframes plFlip{from{opacity:0;transform:rotateY(0) scale(.7)}25%{opacity:1}to{opacity:1;transform:rotateY(360deg) scale(1)}}
 @keyframes plShrink{to{width:clamp(90px,9vw,130px);height:clamp(90px,9vw,130px)}}
 .pl-name{display:block;max-width:0;overflow:hidden;white-space:nowrap;animation:plOpen .85s cubic-bezier(.7,0,.2,1) 1.3s forwards}
-.pl-name span{display:inline-block;padding-left:clamp(14px,2vw,28px);font:600 clamp(44px,7vw,104px)/1 "Space Grotesk","Manrope",system-ui,sans-serif;letter-spacing:-.035em;color:#fff;
+.pl-name span{display:inline-block;padding-left:clamp(14px,2vw,28px);font:600 clamp(40px,6.2vw,92px)/1 Montserrat,"Segoe UI",system-ui,sans-serif;letter-spacing:.01em;text-transform:uppercase;color:#fff;
   transform:translateX(-100%);animation:plSlide .85s cubic-bezier(.2,.8,.2,1) 1.38s forwards}
 @keyframes plOpen{to{max-width:900px}}
 @keyframes plSlide{to{transform:none}}
@@ -89,7 +89,7 @@ html:not(.is-preloading) .preloader:not(.is-open){display:none}
     <img class="pl-c" src="assets/img/cloud-3.webp" alt="" style="left:6vw;top:12vh;width:92vw;--tx:0vw;--ty:4vh;--s:2.8">
   </div>
   <div class="pl-brand">
-    <span class="pl-logo"><img src="assets/img/order-plaza-mark.webp" alt="" width="256" height="256"></span>
+    <span class="pl-logo"><img src="assets/img/order-plaza-mark.svg" alt="" width="256" height="256"></span>
     <span class="pl-name" aria-hidden="true"><span>Order Plaza</span></span>
   </div>
   <div class="pl-progress" aria-hidden="true"><i id="plBar"></i></div>

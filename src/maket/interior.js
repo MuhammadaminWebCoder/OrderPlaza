@@ -25,6 +25,7 @@ const FX0 = -24.55, FXW = -17.85, FXT = -2.45, FX1 = 24.55, FZF = 7.05, FZB = -7
 const FCX = (FXW + FXT) / 2, FHW = 3.2;
 const FBZ1 = FZB - 0.65, FBZ2 = FZB - 1.75;           // the tower's back: flank bays and centre bay, like the front
 const BACK_BAYS = new Set(['2', '3', '6', '7', '9', '10']);
+const PUSH_BACK = false;                               // the tower's back is flat (photo of the back, and the sheets): no bays pushed out
 export const FLANK_WINS = [1.4, 3.5];                 // window centres in a tower flank, from its outer end (the sheets' positions)
 export const EAST_WINS = [3.65, -5.65];               // on the east end (z), as on the sheets: by the gold strip at the front, one at the back
 export const WING_WINS = [1.6, 5.1];                         // in the back of the wing, from its west end
@@ -250,7 +251,7 @@ function straightenWingBack({ grid, w, h, ci, cj }) {
   let j0 = 0; while (j0 < h && !grid[j0 * w + ci(-21)]) j0++;             // the wall's outer face, from the stretch that is whole
   for (let i = iA; i < iT + T; i++) {
     const tower = i >= iT;
-    for (let j = tower ? cj(FBZ1) : 0; j < j0 + T; j++) {
+    for (let j = tower ? Math.max(0, cj(PUSH_BACK ? FBZ1 : FZB - 0.3)) : 0; j < j0 + T; j++) {
       const k = j * w + i;
       if (j < j0 && !tower) grid[k] = 0;
       else if (grid[k] !== WIN) grid[k] = WALL;
@@ -288,7 +289,7 @@ const streetOnly = {};           // per plan: rooms that open to the street only
 export function getPlan(key) {
   if (cache[key]) return cache[key];
   const P = PLANS[key], { w, cell, x0 } = P;
-  const grow = BACK_BAYS.has(key) ? Math.ceil((P.z0 - FBZ2 + 0.45) / cell) : 0, h = P.h + grow, z0 = +(P.z0 - grow * cell).toFixed(2);   // rows for the bays behind the sheet's edge
+  const grow = PUSH_BACK && BACK_BAYS.has(key) ? Math.ceil((P.z0 - FBZ2 + 0.45) / cell) : 0, h = P.h + grow, z0 = +(P.z0 - grow * cell).toFixed(2);   // rows for the bays behind the sheet's edge
   const grid = new Uint8Array(w * h);
   for (let i = 0, o = grow * w; i < P.rle.length; i += 2) { grid.fill(P.rle[i], o, o + P.rle[i + 1]); o += P.rle[i + 1]; }
   const ci = x => Math.floor((x - x0) / cell + 1e-6), cj = z => Math.floor((z - z0) / cell + 1e-6);
@@ -387,7 +388,7 @@ export function getPlan(key) {
       rooms.splice(rooms.indexOf(end), 1);
     }
   }
-  if (BACK_BAYS.has(key)) pushBackBays({ grid, w, ci, cj, rooms, cell });
+  if (PUSH_BACK && BACK_BAYS.has(key)) pushBackBays({ grid, w, ci, cj, rooms, cell });
   if (BACK_BAYS.has(key)) clearWindowPiers({ key, grid, w, h, ci, cj });
   if (BACK_BAYS.has(key)) { dropColumns({ grid, w, h, x0, z0, cell }); squareCorners({ grid, w, h, ci, cj }); straightenWingBack({ grid, w, h, ci, cj }); }
   // 9th floor, the east wall of the tower: no slivers of glass in it (its terrace door is opened further down)
@@ -1668,7 +1669,7 @@ export function facadeGeometry(key, wallH) {
 }
 export function planOutline(key) {
   const o = PLANS[key].outline;
-  if (!BACK_BAYS.has(key)) return o;
+  if (!PUSH_BACK || !BACK_BAYS.has(key)) return o;
   const zb = Math.min(...o.map(p => p[1])), k = o.findIndex((p, n) => p[1] === zb && o[(n + 1) % o.length][1] === zb), xa = Math.max(o[k][0], FXW - 0.05);
   return [...o.slice(0, k + 1), [xa, zb], [xa, FBZ1], [FCX - FHW, FBZ1], [FCX - FHW, FBZ2], [FCX + FHW, FBZ2], [FCX + FHW, FBZ1], [FXT + 0.05, FBZ1], [FXT + 0.05, zb], ...o.slice(k + 1)];
 }
@@ -2196,7 +2197,7 @@ function decorate(plan, shell, wallH) {
     }
     add(mid - 1.9, mid + 1.9, 0.1, top, STONEP, 'concrete', 0, 0.03);               // dark stone backdrop
     const [fx, fz] = vert ? [face + inward * 0.04, mid] : [mid, face + inward * 0.04];
-    features.push({ type: 'logo', x: fx, z: fz, nx: vert ? inward : 0, nz: vert ? 0 : inward, w: 3.2, h: 1.0, y: 1.55 });
+    features.push({ type: 'logo', x: fx, z: fz, nx: vert ? inward : 0, nz: vert ? 0 : inward, w: 2.6, h: 1.55, y: 1.9 });   // the whole logo, stacked
   }
   return features;
 }
