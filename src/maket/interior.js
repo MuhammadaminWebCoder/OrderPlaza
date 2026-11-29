@@ -26,8 +26,9 @@ const FCX = (FXW + FXT) / 2, FHW = 3.2;
 const FBZ1 = FZB - 0.65, FBZ2 = FZB - 1.75;           // the tower's back: flank bays and centre bay, like the front
 const BACK_BAYS = new Set(['2', '3', '6', '7', '9', '10']);
 export const FLANK_WINS = [1.4, 3.5];                 // window centres in a tower flank, from its outer end (the sheets' positions)
-export const EAST_WINS = [-5.75, -3.1, 3.1, 5.75];    // on the east end, either side of the gold strip
-export const WING_WINS = [1.6, 5.1];                         // in the back of the wing, from its west end, either side of the gold strip
+export const EAST_WINS = [3.65, -5.65];               // on the east end (z), as on the sheets: by the gold strip at the front, one at the back
+export const WING_WINS = [1.6, 5.1];                         // in the back of the wing, from its west end
+export const TOWER_BACK_WINS = [-11.75, -8.85];      // the tower's back centre bay: two windows (x), as on the sheets and the photo
 export const TOWER_E9 = [5.8, 6.9];                   // the terrace door in the tower's east wall (9th floor sheet), z from..to
 const TOWER_E9X = -2.75;                               // ...and the line of that wall on the sheet
 // the planters on the 9th-floor terrace, one list for the outside and the cut view so both show the same: along the
@@ -59,13 +60,13 @@ function windowSpans(key, face, lo, hi, other) {
     glass(FCX - 2.7, FCX + 2.7);                                          // curtain wall of the centre bay
     bays(FXT, FX1 - FXT, 9);
   } else if (face === 'back') {
-    // the same as the front (the wing: a window either side of the gold strip)
+    // the tower's flanks as at the front, its centre bay two windows (not glass all across, as the photo of the back shows)
     tower();
-    glass(FCX - 2.7, FCX + 2.7);
+    TOWER_BACK_WINS.forEach(win);
     bays(FXT, FX1 - FXT, 9);
     WING_WINS.forEach(c => win(FX0 + c));
   } else if (face === 'right') {
-    if (other > FXT + 1) EAST_WINS.forEach(win);
+    if (other > FXT + 1) EAST_WINS.forEach(win);          // (the coloured strip between them outside is cladding, not glass)
     // east wall of the tower above the main block (sheets 9 and 10): no windows; on the 9th floor the terrace door
     // (getPlan), on the 10th a plain wall
   } else if (face === 'left') {
@@ -464,7 +465,7 @@ export function getPlan(key) {
     const T = rooms.find(r => r.type === 'terrace'), xi = ci(TOWER_E9X), room = grid[cj(6.4) * w + xi - 1];
     if (T && isRoom(room) && room !== T.id) for (let j = cj(TOWER_E9[0] + 0.05); j <= cj(TOWER_E9[1] + 0.05); j++) grid[j * w + xi] = room;
   }
-  smoothOfficeWalls(grid, w, h, rooms);
+  if (key !== '1' && key !== 'b') smoothOfficeWalls(grid, w, h, rooms);   // (offices only: the ground floor and basement stay as traced)
   if (key === '9') {
     // the corridor's east end: the double door of the big corner office stands right where the corridor stops and takes
     // its whole width, side wall to side wall. The sheet drew the end as a 0.3 m wall with two more stubs behind it, so
@@ -493,6 +494,28 @@ export function getPlan(key) {
       if (grid[k] === WIN && ((grid[k - 1] === ter.id && grid[k + 1] === ter.id) || (grid[k - w] === ter.id && grid[k + w] === ter.id)) &&
         ![grid[k - 1], grid[k + 1], grid[k - w], grid[k + w]].some(v => isRoom(v) && v !== ter.id)) grid[k] = ter.id;
   }
+  if (key === '1') {
+    // the small back room west of shop 102 is part of the shop: no wall between them
+    const small = rooms.find(r => r.type === 'office' && r.area < 12 && r.bb[0] < -17), shop = rooms.find(r => r.name === 'Магазин' && r.bb[0] > -13.5 && r.bb[0] < -12.5);
+    if (small && shop) {
+      for (let k = 0; k < w * h; k++) if (grid[k] === small.id) grid[k] = shop.id;
+      for (let j = cj(small.bb[1] + 0.05); j <= cj(small.bb[3] - 0.05); j++) for (let i = ci(-13.6); i <= ci(-12.5); i++) {
+        const k = j * w + i; if (grid[k] !== WALL) continue;                 // the wall between them, shop floor either side
+        let L = false, R = false;
+        for (let q = 1; q <= 4; q++) { if (grid[k - q] === shop.id) L = true; if (grid[k + q] === shop.id) R = true; }
+        if (L && R) grid[k] = shop.id;
+      }
+      shop.area += small.area; rooms.splice(rooms.indexOf(small), 1);
+    }
+    // the second stair the sheet draws down from the logistics hall (beside it, x 24.5–26.4) is not there: its floor is
+    // the hall's, walled off from the stair hall's pocket behind it
+    const logi = rooms.find(r => r.name === 'Logistika');
+    if (logi) {
+      for (let j = cj(-0.15); j <= cj(4.15); j++) for (let i = ci(24.55); i < ci(26.45); i++) { const k = j * w + i; if (grid[k] === STAIR || grid[k] === WALL || (isRoom(grid[k]) && grid[k] !== logi.id)) grid[k] = logi.id; }
+      for (let i = ci(24.45); i < ci(26.45); i++) grid[cj(-0.25) * w + i] = WALL;
+      for (let j = cj(-0.15); j <= cj(4.15); j++) { const k = j * w + ci(24.55); if (grid[k] === logi.id && isRoom(grid[k - 1]) && grid[k - 1] !== logi.id) grid[k] = WALL; }   // and from the stair hall
+    }
+  }
   // numbers run round the floor anticlockwise seen from above: along the street left to right, back along the rear side
   let next = 0;
   const onFront = r => r.bb[3] > 4;
@@ -502,7 +525,10 @@ export function getPlan(key) {
   const byId = new Map(rooms.map(r => [r.id, r]));
   const plan = { key, P, w, h, cell, x0, z0, grid, at, ci, cj, rooms, byId };
   plan.cores = planCores(plan);
-  thinWalls(plan);
+  // ground floor and basement: as the sheets' trace had them (the wall and door clean-up of the office floors changed
+  // their passages, the entrances and where the reception went)
+  const legacy = key === '1' || key === 'b';
+  if (!legacy) thinWalls(plan);
   ensureDoors(plan);
   if (key === '10') for (let j = cj(-5.75); j <= cj(-4.35); j++) grid[j * w + ci(-17.75)] = WALL;   // the store opens to the office, not the chillers
   if (key === '10') for (let k = w; k < w * h - w; k++) if (grid[k] === WIN && [grid[k + 1], grid[k - 1], grid[k + w], grid[k - w]].includes(PARAPET)) grid[k] = PARAPET;   // glass bits in the chillers' screen wall
@@ -574,10 +600,10 @@ export function getPlan(key) {
     grid[cj(1.35) * w + xi] = WALL; grid[cj(1.25) * w + xi + 1] = WALL;   // the corridor wall meets 907's side wall
     if (grid[cj(1.35) * w + xi + 1] === WALL) grid[cj(1.35) * w + xi + 1] = grid[cj(1.45) * w + xi + 1];
   }
-  straightenWalls(plan);
+  if (!legacy) straightenWalls(plan);
   openDoors(plan);
   fitDoorsToWalls(plan);
-  alignDoors(plan);
+  if (!legacy) alignDoors(plan);
   if (key === '9') {
     // the corridor-end double door: the two 0.1 m jambs it needed to be found are given back to the floor, so the door
     // runs from side wall to side wall and its frame lies flat on them (with the jambs it stood out as a dark post)
@@ -588,7 +614,7 @@ export function getPlan(key) {
       d.t0 = (cj(-0.95) - 0) * cell; d.t1 = (cj(1.15) + 1) * cell;
     }
   }
-  tidyDoorCells(plan);
+  if (!legacy) tidyDoorCells(plan);
   plan.band = facadeBand(plan);
   layout(plan);
   keepReachable(plan);
@@ -963,7 +989,7 @@ function fitDoorsToWalls(plan) {
 // openings between two rooms: clusters of touching cells, oriented by the wall jambs at their ends,
 // widened to at least 1 m by cutting into the wall
 function openDoors(plan) {
-  const { w, h, grid, at, cell, byId } = plan, doors = [];
+  const { w, h, grid, at, cell, byId } = plan, doors = [], legacy = plan.key === '1' || plan.key === 'b';
   plan.doors = doors;
   const pairs = new Map();
   for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
@@ -1010,11 +1036,11 @@ function openDoors(plan) {
       const cellAt2 = (u, t) => o === 'v' ? at(u, t) : at(t, u);
       const solid = t => {
         if (!isRoom(cellAt2(lo - 1, t)) || !isRoom(cellAt2(hi, t))) return false;   // never cut into a crossing wall
-        for (let u = lo; u < hi; u++) { const v = cellAt2(u, t); if (v !== WALL && v !== a && v !== b) return false; }   // never into a third room
+        for (let u = lo; u < hi; u++) { const v = cellAt2(u, t); if (v !== WALL && (legacy ? !isRoom(v) : v !== a && v !== b)) return false; }   // never into a third room
         return true;
       };
       // a wall cell beside a third room stays (the door runs up against a crossing wall: never cut through into it)
-      const third = (u, t) => [cellAt2(u - 1, t), cellAt2(u + 1, t), cellAt2(u, t - 1), cellAt2(u, t + 1)].some(v => isRoom(v) && v !== a && v !== b);
+      const third = (u, t) => !legacy && [cellAt2(u - 1, t), cellAt2(u + 1, t), cellAt2(u, t - 1), cellAt2(u, t + 1)].some(v => isRoom(v) && v !== a && v !== b);
       const take = t => { for (let u = lo; u < hi; u++) if (grid[cellIdx(u, t)] !== WALL || !third(u, t)) grid[cellIdx(u, t)] = u <= L ? lowId : highId; };
       for (let k = 0; t1 - t0 < 13 && k < 16; k++) {       // doorways at least 1.3 m where the wall allows
         if (k % 2 === 0 && solid(t0 - 1)) { take(t0 - 1); t0--; }
@@ -1035,7 +1061,7 @@ function openDoors(plan) {
       // two rooms the sheet leaves wide open to each other elsewhere get no door frame standing in the floor beside a
       // stair or a free wall end, with no wall for a jamb on one side of it
       const jamb = t => { for (let u = lo; u < hi; u++) { const v = cellAt2(u, t); if (v === WALL || v === WIN) return true; } return false; };
-      if ((!jamb(t0 - 1) || !jamb(t1)) && pts.length - cp.length >= 20) continue;
+      if (!legacy && (!jamb(t0 - 1) || !jamb(t1)) && pts.length - cp.length >= 20) continue;
       doors.push({ o, a: lo * cell, b: hi * cell, t0: t0 * cell, t1: t1 * cell, into: highId === target.id ? 1 : -1, wc: ra.type === 'wc' || rb.type === 'wc', low: lowId, high: highId });
     }
   }
@@ -1566,16 +1592,12 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
   // open sky over the terrace and the chiller roof
   const openAir = r => r.type === 'roof' || r.type === 'terrace';
   for (const r of plan.rooms) if (openAir(r)) ceilHoles.push(...maskRects(plan, k => grid[k] === r.id));
+  // and over their edge (the railing / screen wall line): left in, it hung there as a strip of ceiling in the open sky
+  ceilHoles.push(...maskRects(plan, k => grid[k] === PARAPET));
   if (key === '9') {
-    // the roof over the terrace, on its slender columns (as outside)
+    // the roof over the terrace, standing out of the offices' roof as outside (no columns on the terrace)
     const RX = FX1 - 0.9, RF = FZF - 0.6, RB = FZB + 0.6;
     ceil.add(FXT - 0.1, RX, wallH + 0.01, wallH + 0.3, RB, RF, COL.white, 'plaster');
-    const cols = [[RX - 0.3, RF - 0.3], [RX - 0.3, RB + 0.3]];
-    for (let x = FXT + 4.5; x < RX; x += 9) cols.push([x, RF - 0.3], [x, RB + 0.3]);
-    for (const [x, z] of cols) {
-      ceil.add(x - 0.11, x + 0.11, 0, wallH, z - 0.11, z + 0.11, COL.white, 'plaster');
-      for (let j = plan.cj(z - 0.2); j <= plan.cj(z + 0.2); j++) for (let i = plan.ci(x - 0.2); i <= plan.ci(x + 0.2); i++) plan.blocked[j * w + i] = 1;
-    }
   }
   // room floors (greedy rectangles over each room's cells) and LED ceiling panels
   const used = new Uint8Array(w * h);
@@ -1875,6 +1897,7 @@ function planCores(plan) {
   const openness = (ax0, az0, ax1, az1) => { let s = 0, n = 0; cellsIn(ax0, az0, ax1, az1, k => { n++; const v = grid[k]; if (isRoom(v)) s += isHall(v) ? 2 : 1; }); return s / Math.max(1, n); };
   const majority = (ax0, az0, ax1, az1) => { const cnt = new Map(); cellsIn(ax0, az0, ax1, az1, k => { const v = grid[k]; if (isRoom(v)) cnt.set(v, (cnt.get(v) || 0) + (isHall(v) ? 2 : 1)); }); let b = 0, bn = 0; for (const [v, n] of cnt) if (n > bn) { b = v; bn = n; } return b; };
   for (const { r, ax } of P.cores || []) {
+    if (key === '1' && r[0] > 24) continue;                                 // (the stair beside the logistics hall: not there)
     const [rx0, rz0, rx1, rz1] = r, len = ax === 'z' ? rz1 - rz0 : rx1 - rx0, LAND = 1.1;
     // arrive at the end with open floor beyond it (a corridor or lobby rather than the closed half-landing)
     const ends = ax === 'z'
@@ -2141,7 +2164,8 @@ function decorate(plan, shell, wallH) {
   };
   let desk = null;
   const rightWall = f => byId.get(f.id)?.name === 'Kirish holli' && f.vert && f.inward < 0 ? 0 : 1;      // east wall, facing into the hall
-  if (plan.key === '1') for (const f of cands.sort((p, q) => rightWall(p) - rightWall(q) || q.area - p.area || q.len - p.len)) { const c = deskSpot(f); if (c != null) { feature = f; desk = c; break; } }
+  // the reception is in the entrance hall, opposite the lifts (never out in the other stair hall)
+  if (plan.key === '1') for (const f of cands.filter(q => byId.get(q.id)?.name === 'Kirish holli').sort((p, q) => rightWall(p) - rightWall(q) || q.area - p.area || q.len - p.len)) { const c = deskSpot(f); if (c != null) { feature = f; desk = c; break; } }
   // the hall stops at the glass in the wing's line, too shallow for the full counter: a slim one on the east wall, between the two lift doors
   let slim = false;
   if (plan.key === '1' && desk == null) { const f = cands.find(q => rightWall(q) === 0); if (f) { feature = f; desk = 4.9; slim = true; } }

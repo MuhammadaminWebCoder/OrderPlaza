@@ -2,7 +2,7 @@
 // Geometry comes from the cadastral plans (chizma.pdf): wing 6.70 m + main block 42.40 x 14.10 m. Storey heights from the DWG.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { TYPES, MODELS, ROOF10, FLANK_WINS, EAST_WINS, WING_WINS, TOWER_E9, terraceSpots, getPlan, interiorGeometry, nearestFree, findPath, drawMap, spawnPoint, facadeGeometry, planOutline, planCover, planRooms, planFloorOutline, terraceWindows, TRIPLE } from './interior.js';
+import { TYPES, MODELS, ROOF10, FLANK_WINS, EAST_WINS, WING_WINS, TOWER_BACK_WINS, TOWER_E9, terraceSpots, getPlan, interiorGeometry, nearestFree, findPath, drawMap, spawnPoint, facadeGeometry, planOutline, planCover, planRooms, planFloorOutline, terraceWindows, TRIPLE } from './interior.js';
 
 // light build: Lambert shading (no PBR, no environment map, no shadow maps) — the maket has to run on ordinary laptops
 // and phones; PBR-only options are dropped so callers can keep passing them
@@ -149,7 +149,22 @@ export async function initMaket({ img, openImages }) {
   const W_T = XT - XW, W_M = X1 - XT, W_W = XW - X0, D = ZF - ZB, D_W = ZWF - ZWB;
   const T = {};
   T.mainFront = canvasTex(W_M, FH, (g, w, h) => drawWindows(g, w, h, even(w, 9)));   // one every 3 m, two to a room
-  T.mainSide = canvasTex(D, FH, (g, w, h) => drawWindows(g, w, h, EAST_WINS.map(z => z + w / 2)));
+  // the east end (as on the photo; u runs from the street face back): the gold strip at the front corner (a box, below),
+  // the sheets' two windows, and between them, in the middle, a decoration of three panels (not a window): teal, white
+  // and blue, a thin dark line on either side of each
+  T.mainSide = canvasTex(D, FH, (g, w, h) => {
+    const wins = EAST_WINS.map(z => ZF - z);
+    drawWindows(g, w, h, wins);
+    const mid = (wins[0] + wins[1]) / 2, pw = 0.98, a = mid - 1.5 * pw;
+    [['#2F8A76', '#47A58E'], ['#E9E9E6', '#F4F4F2'], ['#2E6FB0', '#4A8BCB']].forEach(([c0, c1], k) => {
+      const x0 = a + k * pw, gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, c0); gr.addColorStop(1, c1);
+      g.fillStyle = gr; g.fillRect(x0, 0, pw, h);
+      g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(x0 + 0.1, 0, pw * 0.22, h);
+    });
+    g.fillStyle = '#4B5359';
+    for (let k = 0; k <= 3; k++) g.fillRect(a + k * pw - 0.015, 0, 0.03, h);   // the thin lines between the panels
+    g.fillRect(a, 0, 3 * pw, 0.03); g.fillRect(a, h / 2 - 0.012, 3 * pw, 0.024);   // panel joints, two a storey
+  });
   const HW = 3.2;                                     // half width of the projecting centre bay (6.4 m)
   const BAY = 1.75;                                   // how far the centre bay stands out of the facade
   const LOBBY_H = 3.6;                                // entrance hall front: glass up to 3.6 m, slab above
@@ -158,6 +173,9 @@ export async function initMaket({ img, openImages }) {
     g.fillStyle = C.white; g.fillRect(0, 0, w, h);
     glassRegion(g, 0.85, w - 0.85, h, 1.1, 0.0);                       // one curtain wall from storey to storey, no slab band
   });
+  // the centre bay at the back: not glass all across but two windows like the others (photo of the back; u runs from
+  // the bay's east end, the back face being seen from behind)
+  T.towerCenterBack = canvasTex(HW * 2, FH, (g, w, h) => drawWindows(g, w, h, TOWER_BACK_WINS.map(x => (XW + XT) / 2 + HW - x)));
   // each pair stands towards the centre bay; the texture of the back runs the other way
   T.flankA = canvasTex(W_FL, FH, (g, w, h) => drawWindows(g, w, h, FLANK_WINS));
   T.flankB = canvasTex(W_FL, FH, (g, w, h) => drawWindows(g, w, h, FLANK_WINS.map(c => w - c)));
@@ -378,7 +396,7 @@ export async function initMaket({ img, openImages }) {
     gold: std({ map: T.girih, metalness: 0.45, roughness: 0.38, emissive: '#3a2a08', emissiveIntensity: 0.6 }),
     crown: std({ map: T.crown }),
     mainFront: facade(T.mainFront), mainSide: facade(T.mainSide),
-    towerCenter: facade(T.towerCenter), flankA: facade(T.flankA), flankB: facade(T.flankB), towerSide: facade(T.towerSide),
+    towerCenter: facade(T.towerCenter), towerCenterBack: facade(T.towerCenterBack), flankA: facade(T.flankA), flankB: facade(T.flankB), towerSide: facade(T.towerSide),
     attic: facade(T.attic), atticSide: facade(T.atticSide), towerSide9: facade(T.towerSide9), towerSide10: facade(T.towerSide10), railSteel: std({ color: '#AEB5BA' }),
     wingFront: facade(T.wingFront),
     wingSide: facade(T.wingSide), headSide: facade(T.headSide), wingBack: facade(T.wingBack),
@@ -438,6 +456,9 @@ export async function initMaket({ img, openImages }) {
     g.add(box(LG.x0, LG.x1, 0, FH1, LG.z0, LG.z1, [M.shopEs, M.white, M.bannerTop, M.paving, M.shopE, M.white]));   // glazed front and east end, wall behind; dark roof like the canopy
     g.add(box(SB.x0, SB.x1, 0, FH1, SB.z0, SB.z1, [M.white, M.white, M.bannerTop, M.paving, M.white, M.white]));
     g.add(box(LG.x0, LG.x1, FH1, FH1 + 0.12, LG.z1 - 0.2, LG.z1, M.bannerTop));
+    // the canopy and its fascia turn the corner and run along the pavilion's east end as well (photo)
+    g.add(box(LG.x1 - 0.05, LG.x1 + 1.4, LOBBY_H, LOBBY_H + 0.25, LG.z0, ZF + 2.2, CAN));
+    g.add(box(LG.x1 + 1.2, LG.x1 + 1.4, LOBBY_H + 0.25, LOBBY_H + 0.7, LG.z0, ZF + 2.2, M.bannerTop));
     g.add(box(LG.x1 - 0.2, LG.x1, FH1, FH1 + 0.12, LG.z0, LG.z1, M.bannerTop));
   }
   let terracePlants = [];
@@ -474,7 +495,6 @@ export async function initMaket({ img, openImages }) {
     g.add(box(X0 - 0.14, X0, y0 - 0.16, y0 + 0.14, n === 2 ? ZW1 : ZWB, ZWF, M.white));
     // gold strip: on the front at the right end of the wing glass, up against the tower's corner fin; all the way to the top
     g.add(box(XW - 1.7, XW - 0.2, y0, y1, ZWF, ZWF + 0.12, M.gold));
-    g.add(box(X0 + W_W / 2 - 0.75, X0 + W_W / 2 + 0.75, y0, y1, ZWB - 0.12, ZWB, M.gold));   // at the back: in the middle, between the windows
     g.add(box(XW, XT, y0, y1, ZB, ZF, faces(n === NF ? M.towerSide10 : n === 9 ? M.towerSide9 : M.towerSide, M.white, M.white, M.white)));
     const cx = (XW + XT) / 2;
     // step 2: flank bays 0.7 m proud of the wing / main block; step 1: centre bay BAY m proud
@@ -489,13 +509,14 @@ export async function initMaket({ img, openImages }) {
     // the back of the tower is the same as its front: flanks, centre bay, fins
     g.add(box(XW, cx - HW, y0, y1, ZB - 0.65, ZB + 0.01, faces(M.white, M.white, M.white, M.flankB)));
     g.add(box(cx + HW, XT, y0, y1, ZB - 0.65, ZB + 0.01, faces(M.white, M.white, M.white, M.flankA)));
-    g.add(box(cx - HW, cx + HW, y0, y1, ZB - BAY, ZB + 0.01, faces(M.white, M.white, M.white, M.towerCenter)));
+    g.add(box(cx - HW, cx + HW, y0, y1, ZB - BAY, ZB + 0.01, faces(M.white, M.white, M.white, M.towerCenterBack)));   // two windows at the back
     for (const x of [cx - HW, cx + HW]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZB - BAY - 0.2, ZB - 0.6, M.white));
     for (const x of [XW, XT]) g.add(box(x - 0.2, x + 0.2, y0, y1, ZB - 0.65 - PIER, ZB, M.white));
     if (n <= 8) {
       g.add(box(XT, X1, y0, y1, ZB, ZF, faces(M.mainSide, M.white, M.mainFront, M.mainFront)));
       const p = PIL.flatMap(x => { const px = x + (x === XT ? 0.25 : x === X1 ? -0.25 : 0), py = y0 + fh(n) / 2; return [[px, py, ZF + 0.11], [px, py, ZB - 0.11]]; });
-      g.add(instBoxes(0.5, fh(n), 0.22, M.white, p));   // plain white piers: the main block has no gold strips (photo)
+      g.add(instBoxes(0.5, fh(n), 0.22, M.white, p));   // plain white piers: the main block's front has no gold strips (photo)
+      g.add(box(X1, X1 + 0.12, y0, y1, 4.75, ZF, M.gold));   // the east end: a wide gold strip at the front corner (photo)
       if (n === 8) g.add(box(XT, X1 + 0.3, y1 - 0.45, y1, ZB - 0.3, ZF + 0.4, M.white)); // cornice
     } else if (n === 9) {
       g.add(box(XT, X9, y0, y1, ZB9, ZF9, faces(M.glass9s, M.white, M.glass9, M.glass9b)));
@@ -513,14 +534,10 @@ export async function initMaket({ img, openImages }) {
       const spots = terraceSpots();                         // the same planters as the cut view's
       g.add(instBoxes(0.7, 0.55, 0.7, M.white, spots.map(([x, z]) => [x, y0 + 0.36, z])));
       terracePlants = spots.map(([x, z], i) => ({ m: 'plant', x, z, rot: i * 1.7, y: y0 + 0.62, s: 2.4, v: i }));
-      // 9th roof slab: a canopy over the terrace, a little smaller than it, on slender columns
+      // 9th roof slab: a canopy over the terrace, a little smaller than it, out of the offices' roof (no columns)
       const RX = X1 - 0.9, RF = ZF - 0.6, RB = ZB + 0.6;
       g.add(box(XT - 0.1, RX, y1, y1 + 0.32, RB, RF, M.white));
       g.add(box(XT - 0.1, RX, y1 - 0.06, y1, RB, RF, M.dark));
-      const cols = [];
-      for (let x = XT + 4.5; x < RX; x += 9) cols.push([x, (y0 + y1) / 2, RF - 0.3], [x, (y0 + y1) / 2, RB + 0.3]);
-      cols.push([RX - 0.3, (y0 + y1) / 2, RF - 0.3], [RX - 0.3, (y0 + y1) / 2, RB + 0.3]);
-      g.add(instBoxes(0.22, y1 - y0, 0.22, M.white, cols));
       // the roof over the terrace is walkable: a steel railing round its open edges (front, back and east end), as on
       // the building — posts, a mid rail and a handrail, 1.1 m high
       {
@@ -1074,6 +1091,62 @@ export async function initMaket({ img, openImages }) {
     btns[n] = b;
   }
   if (matchMedia('(pointer: coarse)').matches) $('#hint').textContent = 'Gorizontal suring — aylantirish';
+
+  /* ---------- zoom, full screen and the maket in its own window ----------
+     In the page the wheel scrolls the page: the maket zooms with + / − or Ctrl + wheel. Full screen (⤢) or its own
+     window (↗, ?maket) is the big view: the wheel and a pinch zoom towards the pointer, right drag / two fingers pan,
+     and the camera may come in close to the building. */
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const solo = document.body.classList.contains('maket-solo');
+  let big = false;
+  function setBig(on) {
+    if (on === big) return;
+    big = on;
+    controls.enableZoom = on; controls.enablePan = on; controls.zoomToCursor = on; controls.screenSpacePanning = true;
+    controls.minDistance = on ? 4 : 30; controls.maxDistance = on ? 420 : 320;
+    renderer.domElement.style.touchAction = on ? 'none' : 'pan-y';
+    $('#hint').textContent = on ? (coarse ? 'Bir barmoq — aylantirish · Ikki barmoq — yaqinlashtirish va surish' : 'Sudrang — aylantirish · Gʻildirak — yaqinlashtirish · Oʻng tugma — surish')
+      : coarse ? 'Gorizontal suring — aylantirish' : 'Sudrang — aylantirish · Ctrl + gʻildirak — yaqinlashtirish';
+    $('#fs')?.setAttribute('aria-pressed', String(on && !solo));
+    // back in the page: the camera returns within the page's limits, the target where a floor or the building wants it
+    if (!on && !walking) { if (selected == null) flyTo(overviewTarget(), overviewRadius(), 1.12); else flyTo(new THREE.Vector3(0, base(selected) + 1, 0), floorRadius(), selected === 0 ? 0.62 : 0.8); }
+    resize();
+  }
+  $('#zoomIn')?.addEventListener('click', () => dolly(big ? 0.7 : 0.8));
+  $('#zoomOut')?.addEventListener('click', () => dolly(big ? 1.4 : 1.25));
+  renderer.domElement.addEventListener('wheel', e => {
+    if (big || !e.ctrlKey || walking) return;
+    e.preventDefault(); dolly(e.deltaY > 0 ? 1.12 : 0.89);
+  }, { passive: false });
+  // full screen; where the browser will not (iPhone Safari, embedded views) the maket covers the window instead
+  const fsBtn = $('#fs');
+  let cover = false;
+  const bigNow = () => solo || cover || document.fullscreenElement === maketEl;
+  function setCover(on) {
+    cover = on; maketEl.classList.toggle('is-big', on); document.documentElement.classList.toggle('maket-open', on);
+    setBig(bigNow());
+  }
+  fsBtn?.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else if (cover) setCover(false);
+    else if (maketEl.requestFullscreen) {
+      maketEl.requestFullscreen().catch(() => setCover(true));
+      setTimeout(() => { if (!document.fullscreenElement && !cover) setCover(true); }, 900);   // (some views never answer)
+    }
+    else setCover(true);
+  });
+  document.addEventListener('fullscreenchange', () => setBig(bigNow()));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && cover && !walking) setCover(false); });
+  const pop = $('#popout');
+  if (pop) {
+    if (solo) pop.hidden = true;
+    pop.addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      const url = location.pathname + '?maket';
+      const w = window.open(url, 'orderPlazaMaket', 'popup,width=' + Math.round(screen.availWidth * 0.9) + ',height=' + Math.round(screen.availHeight * 0.9));
+      if (!w) location.href = url;                       // pop-ups blocked: open it here instead
+    });
+  }
 
   /* ---------- selection: building → floor → room → walk inside ---------- */
   let selected = null, room = null, walking = false;
@@ -1656,6 +1729,8 @@ export async function initMaket({ img, openImages }) {
   new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   applyTheme();
 
+
+  if (solo) setBig(true);                              // its own window: the big view from the start
 
   setTimeout(() => addProps(floors[9], terracePlants, 0), 1200);
 

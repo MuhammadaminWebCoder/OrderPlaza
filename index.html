@@ -66,7 +66,7 @@ html:not(.is-preloading) .preloader:not(.is-open){display:none}
   .pl-name span{font-size:34px;padding-left:10px}
 }
 </style>
-<script>if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('is-preloading')</script>
+<script>if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!/[?&]maket\b/.test(location.search))document.documentElement.classList.add('is-preloading')</script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"Place","name":"Order Plaza","description":"Biznes-markaz: yerto‘la + 10 qavat, 1-qavatda savdo maydonlari",
  "address":{"@type":"PostalAddress","streetAddress":"Sharof Rashidov shoh koʻchasi, 69","addressLocality":"Toshkent","addressRegion":"Yunusobod tumani","addressCountry":"UZ"}}

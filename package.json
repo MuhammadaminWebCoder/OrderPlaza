@@ -9,6 +9,7 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "gsap": "^3.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.165.0"

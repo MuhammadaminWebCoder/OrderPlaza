@@ -50,7 +50,8 @@ const UI = `
   <div class="m-tools">
     <button class="mbtn icon" id="zoomIn" type="button" aria-label="Yaqinlashtirish">+</button>
     <button class="mbtn icon" id="zoomOut" type="button" aria-label="Uzoqlashtirish">−</button>
-    <button class="mbtn icon" id="fs" type="button" aria-label="Toʻliq ekran">⤢</button>
+    <button class="mbtn icon" id="fs" type="button" aria-label="Toʻliq ekran" title="Toʻliq ekran">⤢</button>
+    <button class="mbtn icon" id="popout" type="button" aria-label="Alohida oynada ochish" title="Alohida oynada ochish">↗</button>
   </div>
   <div class="m-hint" id="hint">Sudrang — aylantirish · Ctrl + gʻildirak — yaqinlashtirish</div>
 </div>
@@ -85,8 +86,9 @@ function manualMaket(label = '3D maketni yuklash (≈4 MB)') {
   $('#loader')?.appendChild(b);
 }
 
-function Maket() {
+function Maket({ solo = false }) {
   useEffect(() => {
+    if (solo) { loadMaket(); return; }                 // its own window: the maket is what was asked for, load it now
     if (slowNet || weakDevice) { loaderText('Internet sekin yoki qurilma kuchsiz boʻlishi mumkin.'); manualMaket(); return; }
     const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); loadMaket(); } }, { rootMargin: '600px 0px' });
     io.observe($('#maket'));
@@ -95,13 +97,14 @@ function Maket() {
 
   return (
     <section className="sec sec-dark" id="maket" aria-labelledby="maket-t">
-      <div className="wrap sec-head">
+      {!solo && <div className="wrap sec-head">
         <div>
           <p className="eyebrow light">Interaktiv</p>
           <h2 id="maket-t">3D maket va qavatlar</h2>
         </div>
         <p className="sec-sub">Qavatni tanlang — u tepadan ochiladi va ichidagi ofislar mebeli bilan koʻrinadi. Xonani tanlab, ichida yurib koʻring.</p>
-      </div>
+      </div>}
+      {solo && <h2 id="maket-t" className="sr-only">Order Plaza — 3D maket</h2>}
       <div className="maket" id="maketBox" dangerouslySetInnerHTML={{ __html: UI }} />
     </section>
   );
