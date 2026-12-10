@@ -12,8 +12,9 @@ const UI = `
     <div class="walk-top"><span class="walk-room" id="walkRoom">—</span><button class="mbtn" id="walkExit" type="button">✕ Qavatga qaytish</button></div>
     <div class="stair-ui" id="stairUi" hidden><button class="mbtn" id="stairUp" type="button">⬆ <span>Yuqoriga</span></button><button class="mbtn" id="stairDown" type="button">⬇ <span>Pastga</span></button></div>
     <div class="lift-ui" id="liftUi" hidden><b>Lift</b><span>Qavatni tanlang</span><div class="lift-btns" id="liftBtns"></div></div>
+    <button class="mbtn door-ui" id="doorUi" type="button" hidden><kbd>F</kbd> <span>Eshikni ochish</span></button>
     <canvas class="walk-map" id="walkMap" width="440" height="150" aria-label="Qavat xaritasi"></canvas>
-    <div class="walk-hint">Polga bosing — yurish · Sudrang — qarash · W A S D · Zina yoki lift orqali boshqa qavatga oʻting</div>
+    <div class="walk-hint">Polga bosing — yurish · Sudrang — qarash · W A S D · Eshik — F yoki ustiga bosing · Zina yoki lift orqali boshqa qavatga oʻting</div>
   </div>
 </div>
 <div class="m-ui">

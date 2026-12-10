@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Brands from './Brands.jsx';
 import { NAV } from '../data/content.jsx';
+import { REAL3D_URL, openReal3d } from '../lib/real3d.js';
 
 export default function Header() {
   const [solid, setSolid] = useState(false);
@@ -25,6 +26,7 @@ export default function Header() {
         <Brands home />
         <nav className={`menu${open ? ' open' : ''}`} id="menu" aria-label="Boʻlimlar" onClick={e => { if (e.target.closest('a')) setOpen(false); }}>
           {NAV.map(([id, t]) => <a key={id} href={`#${id}`} className={active === id ? 'on' : undefined}>{t}</a>)}
+          <a href={REAL3D_URL} className="menu-3d" onClick={openReal3d}>Real 3D model</a>
         </nav>
         <a className="btn btn-gold top-cta" href="#manzil">Bogʻlanish</a>
         <button className="burger" type="button" aria-label="Menyu" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(o => !o)}><span /></button>

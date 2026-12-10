@@ -52,6 +52,7 @@ function windowSpans(key, face, lo, hi, other) {
   if (key === '1') {
     if (face === 'back' || (face === 'front' && lo > FX1 - 0.2 && other < FZF - 1.5)) return [];   // the back of the shops and of the annex: plain wall
     else if (face === 'left' && other < FX0 + 0.8) glass(Math.max(lo, FSG), hi, 0.05, 3.6);        // west side: glass towards the street only
+    else if (face === 'right' && other < FXW + 0.5 && lo > FZF) glass(lo, hi, 0.05, 3.6);         // the entrance hall's glass box: its east side
     else if (face === 'front' || other > FX1 - 0.8) glass(lo, hi, 0.05, 3.6);                      // storefront glazing up to the canopy
     // (a wall between two shops that reaches the glass stays a plain wall)
   } else if (face === 'front') {
@@ -92,6 +93,9 @@ const COL = {
   leaf: '#5E9A4C', leaf2: '#78AE5A', glass: '#CFE3EE', mirror: '#E6EEF2',
 };
 const OAKP = '#FFFFFF', STONEP = '#4E5256', STONEL = '#E2DCD2';
+// silk plaster (the texture carries the ivory and its faint ogee), its mouldings a touch lighter, the corridor inlay a
+// soft bronze instead of black
+const SILK = '#FFFFFF', MOULD = '#FFFDF8', INLAY = '#A08A6C';
 const ACCENTS = ['#2F5D4A', '#2A3C5F', '#4A4F57', '#B59A7A', '#355E4C', '#6B4F3A'];
 
 /* ---------- box geometry builder: one bucket per material, world-space UVs, vertex colours ---------- */
@@ -358,12 +362,19 @@ export function getPlan(key) {
     for (const r of rooms) if (r.front) glassLine(r, 'x', r === K && M ? FX1 + 0.06 : r.bb[0]);   // the logistics front takes in the strip
     const ENTH = rooms.find(r => r.name === 'Kirish holli');
     if (ENTH) {
-      // the entrance glass stands in the line of the wing: what the sheet draws in front of it is only the long roof
-      const jl = cj(FZF + 0.7);
-      for (let j = jl + 1; j < h; j++) for (let i = 0; i <= ci(FXW + 0.2); i++) grid[j * w + i] = 0;
-      for (let i = ci(ENTH.bb[0]); i <= ci(FXW + 0.1); i++) grid[jl * w + i] = WIN;
-      ENTH.bb = [ENTH.bb[0], ENTH.bb[1], ENTH.bb[2], z0 + jl * cell];
+      // the entrance hall stands 3.3 m out of the wing under the long roof, as the sheet draws it: a glass box (front
+      // and both sides), the double door in the middle of the front, one floor from the lifts out to the glass. The
+      // sheet draws its front twice (wall pieces and a second glass line): one plane of glass at z 11.0.
+      const ZE = 11.0, ia = ci(ENTH.bb[0]), ib = ci(ENTH.bb[2] - 0.05), jw = cj(FZF + 0.7), jf = cj(ZE - 0.05);
+      for (let j = jw; j < h; j++) for (let i = 0; i <= ci(FXW + 0.4); i++) {
+        const k = j * w + i, z = z0 + j * cell;
+        if (j > jf || i < ia || i > ib) { if (z >= FZF + 0.8 || grid[k] === WIN) grid[k] = 0; continue; }
+        grid[k] = j === jf || i === ia || i === ib ? WIN : ENTH.id;
+      }
+      ENTH.bb = [ENTH.bb[0], ENTH.bb[1], ENTH.bb[2], ZE];
       ENTH.z = (ENTH.bb[1] + ENTH.bb[3]) / 2; ENTH.c = [ENTH.x, ENTH.z];
+      let n = 0; for (let k = 0; k < w * h; k++) if (grid[k] === ENTH.id) n++;
+      ENTH.area = n * cell * cell;
     }
     if (K) glassLine(K, 'z');                                           // the glazed east end of the logistics hall
     // no doors from shop to shop, nor between the shops and the east stair hall: each opens to the street only
@@ -616,6 +627,7 @@ export function getPlan(key) {
     }
   }
   if (!legacy) tidyDoorCells(plan);
+  settleDoors(plan);
   plan.band = facadeBand(plan);
   layout(plan);
   keepReachable(plan);
@@ -623,6 +635,33 @@ export function getPlan(key) {
   return plan;
 }
 
+// every opening exactly the door in it, so nothing stands beside or inside the leaves:
+//  - an opening a little wider than one leaf (the sheets draw 1.3 m) is narrowed to the leaf and the rest becomes wall,
+//    finished like the wall round it (it was a frosted side panel, the wall's pattern showing through as a strip);
+//  - wall cells the sheet leaves inside an opening (jamb stubs at its ends) are cleared, or the corridor's cladding ran
+//    over them and covered the edges of the leaves
+function settleDoors(plan) {
+  const { grid, w, h, cell } = plan;
+  const cellOf = (d, k, u) => d.o === 'v' ? u * w + k : k * w + u;
+  const wallUp = (d, k0, k1, s, e) => { for (let k = k0; k < k1; k++) for (let u = Math.floor(s / cell + 1e-6); u < Math.ceil(e / cell - 1e-6); u++) { const c = cellOf(d, k, u); if (c >= 0 && c < w * h) grid[c] = WALL; } };
+  const OPEN = Math.ceil((0.13 + 1.05) / cell - 1e-6) * cell;     // one leaf and its frame, on the grid (1.2 m)
+  for (const d of plan.doors) {
+    const k0 = Math.floor(d.a / cell + 1e-6), k1 = Math.ceil(d.b / cell - 1e-6);
+    // every door is one leaf: a wider opening is narrowed to it and the rest becomes wall, finished like the wall
+    // round it (no side panel, no second leaf). A little extra goes on one side; a lot is split, the door in the middle.
+    const extra = d.t1 - d.t0 - OPEN;
+    if (extra > 0.05) {
+      const s = extra > 0.35 ? Math.round(extra / 2 / cell) * cell : 0;
+      const t0 = +(d.t0 + s).toFixed(3), t1 = +(t0 + OPEN).toFixed(3);
+      if (s > 0) wallUp(d, k0, k1, d.t0, t0);
+      wallUp(d, k0, k1, t1, d.t1);
+      d.t0 = t0; d.t1 = t1;
+    }
+    for (let k = k0; k < k1; k++) for (let u = Math.floor(d.t0 / cell + 1e-6); u < Math.ceil(d.t1 / cell - 1e-6); u++) {
+      const c = cellOf(d, k, u); if (c >= 0 && c < w * h && grid[c] === WALL) grid[c] = d.low;
+    }
+  }
+}
 // safety net: if furniture or a door leaf still cuts a room off, clear the walking grid through its doorways
 // The sheet leaves bits of wall standing into an office: a stub where a wall ran on past the corner it turns, a short
 // thickening on a wall's face (a column cased in), a flare at a wall's end. Inside one office they are cut back so the
@@ -1148,7 +1187,7 @@ function layout(plan) {
       };
       if (cw <= 1.25) {
         // a leaf of at most 1.05 m; the rest of a wide opening is a fixed side panel, so the swing stays modest
-        const lw = Math.min(cw - 0.01, 1.05);
+        const lw = cw <= 1.11 ? cw : Math.min(cw - 0.01, 1.05);   // an opening narrowed to the grid: the leaf runs into the stop on the latch side, no light at the jamb
         leaf(Ts + 0.005, 1, lw);
         if (cw - lw > 0.12) { leaf(Ts + lw + 0.015, 1, cw - lw - 0.02); plan.doorLeaves[plan.doorLeaves.length - 1].fixed = true; }
       } else { leaf(Ts + 0.005, 1, cw / 2 - 0.01); leaf(Te - 0.005, -1, cw / 2 - 0.01); }
@@ -1452,7 +1491,7 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
   // (a wall's top is a thin dark line; a solid block, like a lift shaft on a floor the lift does not reach, is closed with
   // a light top and a dark edge, so from above it does not read as a hole)
   for (const [a, b, c, d] of maskRects(plan, k => grid[k] === WALL && !band[k])) {
-    shell.add(a, c, 0, wallH, b, d, COL.wall, 'plaster', true);
+    shell.add(a, c, 0, wallH, b, d, key === 'b' ? COL.wall : SILK, key === 'b' ? 'plaster' : 'silk', true);
     if (Math.min(c - a, d - b) < 0.5) { shell.add(a, c, wallH, wallH + 0.03, b, d, COL.cap); continue; }
     shell.add(a, c, wallH, wallH + 0.03, b, d, COL.wall, 'plaster');
     shell.add(a, c, wallH + 0.03, wallH + 0.04, b, b + 0.06, COL.cap); shell.add(a, c, wallH + 0.03, wallH + 0.04, d - 0.06, d, COL.cap);
@@ -1488,17 +1527,45 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
   for (const { a, b, c, d, face, horiz } of facadeRuns(plan)) {
     const lo = horiz ? a : b, hi = horiz ? c : d, other = horiz ? (b + d) / 2 : (a + c) / 2;
     const spans = hi - lo > 0.6 ? windowSpans(key, face, lo, hi, other) : [];
-    const seg = (s0, s1, y0, y1, col, mat, ao) => horiz ? shell.add(s0, s1, y0, y1, b, d, col, mat, ao) : shell.add(a, c, y0, y1, s0, s1, col, mat, ao);
-    // the glazing plane, 4–10 cm inside the outer face; the reveal behind it is the wall's own depth
+    // the room side of the facade wall is lined with the silk plaster (2 cm of the wall's own depth), the outside stays
+    // white plaster; on the office floors the piers get the same soft mouldings as the inner walls
     const outer = { front: d, back: b, right: c, left: a }[face], sgn = face === 'front' || face === 'right' ? -1 : 1;
+    const box = (s0, s1, y0, y1, t0, t1, col, mat, ao) => horiz ? shell.add(s0, s1, y0, y1, t0, t1, col, mat, ao) : shell.add(t0, t1, y0, y1, s0, s1, col, mat, ao);
+    const inFace = { front: b, back: d, right: a, left: c }[face];             // the face towards the rooms
+    // (sgn points from the outer face into the building, so -sgn from the inner face goes into the wall)
+    const lined = key !== 'b', LT = 0.02, inner = inFace - sgn * LT, Lin = [Math.min(inFace, inner), Math.max(inFace, inner)];
+    const seg = (s0, s1, y0, y1, col, mat, ao) => {
+      if (!lined || mat !== 'plaster') return box(s0, s1, y0, y1, ...(horiz ? [b, d] : [a, c]), col, mat, ao);
+      box(s0, s1, y0, y1, Math.min(outer, inner), Math.max(outer, inner), col, mat, ao);
+      box(s0, s1, y0, y1, Lin[0], Lin[1], SILK, 'silk', ao);
+    };
+    const moulded = lined && key !== '1';
+    const pr = (s0, s1, y0, y1, p) => box(s0, s1, y0, y1, Math.min(inFace, inFace + sgn * p), Math.max(inFace, inFace + sgn * p), MOULD, 'silk');
+    const pier = (s0, s1, sill = 0) => {                // skirting, rail and cornice on a stretch of wall; panels on a full pier
+      if (!moulded || s1 - s0 < 0.2) return;
+      pr(s0, s1, 0, 0.09, 0.012);
+      if (sill) return;
+      pr(s0, s1, 0.86, 0.89, 0.01); pr(s0, s1, wallH - 0.08, wallH - 0.02, 0.02);
+      const len = s1 - s0, n = Math.max(1, Math.round((len - 0.24) / 1.15)), gap = 0.14, pw = (len - 0.24 - (n - 1) * gap) / n;
+      if (pw >= 0.3) for (let k = 0; k < n; k++) {
+        const p0 = s0 + 0.12 + k * (pw + gap), p1 = p0 + pw, t = 0.022;
+        for (const [y0, y1] of [[0.24, 0.72], [1.04, wallH - 0.34]]) { pr(p0, p1, y0, y0 + t, 0.008); pr(p0, p1, y1 - t, y1, 0.008); pr(p0, p0 + t, y0, y1, 0.008); pr(p1 - t, p1, y0, y1, 0.008); }
+      }
+    };
+    // the glazing plane, 4–10 cm inside the outer face; the reveal behind it is the wall's own depth
     const pA = Math.min(outer + sgn * 0.04, outer + sgn * 0.1), pB = Math.max(outer + sgn * 0.04, outer + sgn * 0.1), pC = (pA + pB) / 2;
     const pane = (s0, s1, y0, y1, col, mat, t0 = pA, t1 = pB) => horiz ? shell.add(s0, s1, y0, y1, t0, t1, col, mat) : shell.add(t0, t1, y0, y1, s0, s1, col, mat);
     let cur = lo;
     for (const [s0, s1, sill, top0] of spans.sort((p, q) => p[0] - q[0])) {
       const top = Math.min(top0, wallH - 0.1);
-      if (s0 > cur) seg(cur, s0, 0, wallH, COL.wall, 'plaster', true);
-      if (sill > 0.06) { seg(s0, s1, 0, sill, COL.wall, 'plaster', true); seg(s0, s1, sill - 0.03, sill, COL.white, 'marble'); }
+      if (s0 > cur) { seg(cur, s0, 0, wallH, COL.wall, 'plaster', true); pier(cur, s0); }
+      if (sill > 0.06) { seg(s0, s1, 0, sill, COL.wall, 'plaster', true); seg(s0, s1, sill - 0.03, sill, COL.white, 'marble'); pier(s0, s1, sill); }
       seg(s0, s1, top, wallH, COL.wall, 'plaster');
+      if (lined) {          // the reveals inside the glass (jambs and head), 5 mm of silk plaster on them
+        const gi = outer + sgn * 0.1, t0 = Math.min(gi, inFace), t1 = Math.max(gi, inFace), y0 = Math.max(0.03, sill);
+        box(s0, s0 + 0.005, y0, top, t0, t1, SILK, 'silk'); box(s1 - 0.005, s1, y0, top, t0, t1, SILK, 'silk');
+        box(s0, s1, top - 0.005, top, t0, t1, SILK, 'silk');
+      }
       pane(s0, s1, Math.max(0.03, sill), top, COL.glass, 'glass');
       // outside, a window column is one blue-grey strip from storey to storey: panels under and over the glass
       if (key !== '1' && sill > 0.3) {
@@ -1530,7 +1597,7 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
       for (const m of mulls) pane(m - 0.03, m + 0.03, Math.max(0.03, sill), top, COL.dark, 'metal');
       cur = Math.max(cur, s1);
     }
-    if (cur < hi) seg(cur, hi, 0, wallH, COL.wall, 'plaster', true);
+    if (cur < hi) { seg(cur, hi, 0, wallH, COL.wall, 'plaster', true); pier(cur, hi); }
     seg(lo, hi, wallH, wallH + 0.03, COL.cap);
   }
   // parapet round the terrace and the chiller roof
@@ -1560,9 +1627,10 @@ export function interiorGeometry(key, wallH, storeyH = 3.4) {
     // that the wall simply ends there)
     const reach = dir => { const t = dir < 0 ? T0 : T1; for (let k = 0; k < 4; k++) { const v = cellAt(t + dir * (k + 0.5) * cell); if (v === WALL || v === WIN) return t + dir * k * cell; } return t; };
     const F0 = reach(-1), F1 = reach(1);
-    if (F0 < T0 - 1e-6) { add(A, Bv, 0, wallH, F0, T0, COL.wall, 'plaster', true); add(A, Bv, wallH, wallH + 0.03, F0, T0, COL.cap); }
-    if (F1 > T1 + 1e-6) { add(A, Bv, 0, wallH, T1, F1, COL.wall, 'plaster', true); add(A, Bv, wallH, wallH + 0.03, T1, F1, COL.cap); }
-    add(A, Bv, 2.1, wallH, T0, T1, COL.wall, 'plaster');
+    const [wc, wm] = key === 'b' ? [COL.wall, 'plaster'] : [SILK, 'silk'];
+    if (F0 < T0 - 1e-6) { add(A, Bv, 0, wallH, F0, T0, wc, wm, true); add(A, Bv, wallH, wallH + 0.03, F0, T0, COL.cap); }
+    if (F1 > T1 + 1e-6) { add(A, Bv, 0, wallH, T1, F1, wc, wm, true); add(A, Bv, wallH, wallH + 0.03, T1, F1, COL.cap); }
+    add(A, Bv, 2.1, wallH, T0, T1, wc, wm);
     add(A, Bv, wallH, wallH + 0.03, T0, T1, COL.cap);
     // the finish of the wall round it carries on over the door, above the frame's head (corridor oak, conference oak,
     // bathroom marble): a thin face like the rest of the wall, no dark block over the door
@@ -2087,7 +2155,7 @@ function decorate(plan, shell, wallH) {
   const D = [[1, 0, '+x'], [-1, 0, '-x'], [0, 1, '+z'], [0, -1, '-z']];
   for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
     const v = grid[j * w + i]; if (!isRoom(v)) continue;
-    const r = byId.get(v); if (!r || !['hall', 'conf', 'wc', ...(plan.key === 'b' ? ['tech'] : [])].includes(r.type)) continue;
+    const r = byId.get(v); if (!r || !['hall', 'conf', 'wc', 'room', 'office', ...(plan.key === 'b' ? ['tech'] : [])].includes(r.type)) continue;
     for (const [di, dj, sd] of D) {
       const k = (j + dj) * w + i + di;
       if (grid[k] !== WALL || band[k]) continue;
@@ -2102,7 +2170,7 @@ function decorate(plan, shell, wallH) {
     for (let s0 = 0; s0 < R.list.length;) {
       let e = s0; while (e + 1 < R.list.length && R.list[e + 1] === R.list[e] + 1) e++;
       const a0 = R.list[s0], a1 = R.list[e] + 1, len = (a1 - a0) * cell; s0 = e + 1;
-      if (len < 0.5) continue;
+      if (len < ((R.r.type === 'room' || R.r.type === 'office') ? 0.5 : 0.1)) continue;   // short bits beside doors and corners are clad too
       // face plane position and thin cladding box pointing into the room
       const vert = R.sd === '+x' || R.sd === '-x';
       const face = vert ? x0 + (R.sd === '+x' ? R.line + 1 : R.line) * cell : z0 + (R.sd === '+z' ? R.line + 1 : R.line) * cell;
@@ -2116,21 +2184,34 @@ function decorate(plan, shell, wallH) {
         add(A0, A1, 1.25, wallH - 0.02, '#D4D6D3', 'plaster');
         continue;
       }
+      if (R.r.type === 'room' || R.r.type === 'office') {
+        // offices: tone-on-tone panel mouldings in the silk plaster, a centimetre proud (skirting, dado rail, cornice,
+        // framed panels above and below the rail): the walls read smooth, the relief only in the light
+        const pr = (s, e2, y0, y1, d) => add(s, e2, y0, y1, MOULD, 'silk', d - 0.025);
+        pr(A0, A1, 0, 0.09, 0.012); pr(A0, A1, 0.86, 0.89, 0.01); pr(A0, A1, wallH - 0.08, wallH - 0.02, 0.02);
+        const n = Math.max(1, Math.round((len - 0.24) / 1.15)), gap = 0.14, pw = (len - 0.24 - (n - 1) * gap) / n;
+        if (pw >= 0.35) for (let k = 0; k < n; k++) {
+          const s = A0 + 0.12 + k * (pw + gap), e2 = s + pw;
+          for (const [y0, y1] of [[0.24, 0.72], [1.04, wallH - 0.34]]) {
+            if (y1 - y0 < 0.3) continue;
+            const t = 0.022;
+            pr(s, e2, y0, y0 + t, 0.008); pr(s, e2, y1 - t, y1, 0.008); pr(s, s + t, y0, y1, 0.008); pr(e2 - t, e2, y0, y1, 0.008);
+          }
+        }
+        continue;
+      }
       if (R.r.type === 'wc') { add(A0, A1, 0, Math.min(2.4, wallH - 0.2), COL.white, 'marble'); continue; }
       if (R.r.type === 'conf') { add(A0, A1, 0, top, OAKP, 'veneer'); continue; }
-      // corridor: light marble strips beside doors and corners (the dark walnut frames read against them; dark
-      // stone there made each door a black block), light oak between with black geometric inlay
-      const full = wallH - 0.02, ends = len >= 2.2 ? 0.45 : 0;
-      if (ends) { add(A0, A0 + ends, 0.08, full, STONEL, 'marble'); add(A1 - ends, A1, 0.08, full, STONEL, 'marble'); }
-      const P0 = A0 + ends, P1 = A1 - ends;
+      // corridor: light oak right up to the door frames and corners (no stone strips beside them), soft bronze inlay
+      const full = wallH - 0.02, P0 = A0, P1 = A1;
       if (P1 - P0 > 0.1) {
         add(P0, P1, 0.08, full, OAKP, 'veneer');
-        for (let p = P0 + 1.2; p < P1 - 0.3; p += 1.2) add(p - 0.005, p + 0.005, 0.08, full, '#15171A', 'plain', 0.003);
+        for (let p = P0 + 1.2; p < P1 - 0.3; p += 1.2) add(p - 0.003, p + 0.003, 0.08, full, INLAY, 'plain', 0.003);
         const tA = t1, tB = t1 + inward * 0.004, line = (sa, ya, sb, yb) => {
-          const m = (yb - ya) / (sb - sa), th = 0.009 * Math.sqrt(1 + m * m);
-          if (th > 0.12) { add(sa - 0.005, sa + 0.005, Math.min(ya, yb), Math.max(ya, yb), '#15171A', 'plain', 0.004); return; }
-          if (vert) shell.addPrism(Math.min(tA, tB), Math.max(tA, tB), sa, sb, 'z', ya - th / 2, ya + th / 2, yb - th / 2, yb + th / 2, '#15171A', 'plain');
-          else shell.addPrism(sa, sb, Math.min(tA, tB), Math.max(tA, tB), 'x', ya - th / 2, ya + th / 2, yb - th / 2, yb + th / 2, '#15171A', 'plain');
+          const m = (yb - ya) / (sb - sa), th = 0.005 * Math.sqrt(1 + m * m);
+          if (th > 0.12) { add(sa - 0.005, sa + 0.005, Math.min(ya, yb), Math.max(ya, yb), INLAY, 'plain', 0.004); return; }
+          if (vert) shell.addPrism(Math.min(tA, tB), Math.max(tA, tB), sa, sb, 'z', ya - th / 2, ya + th / 2, yb - th / 2, yb + th / 2, INLAY, 'plain');
+          else shell.addPrism(sa, sb, Math.min(tA, tB), Math.max(tA, tB), 'x', ya - th / 2, ya + th / 2, yb - th / 2, yb + th / 2, INLAY, 'plain');
         };
         let seed = Math.abs(Math.round(A0 * 977 + face * 131)) % 2147483647 || 7;
         const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -2163,20 +2244,32 @@ function decorate(plan, shell, wallH) {
     for (let k = 0; k < 60; k++) for (const c of [mid + k * 0.2, mid - k * 0.2]) if (c - 1.6 >= A0 && c + 1.6 <= A1 && clear(c)) return c;
     return null;
   };
-  let desk = null;
+  let desk = null, deskF = null;
   const rightWall = f => byId.get(f.id)?.name === 'Kirish holli' && f.vert && f.inward < 0 ? 0 : 1;      // east wall, facing into the hall
+  // the hall's glass box out in front of the wing: the full counter stands in it against the east glass, facing the
+  // door, and the way from the door to the lifts runs free beside it; the logo stays on the east wall opposite the lifts
+  const ent = plan.key === '1' && plan.rooms.find(r => r.name === 'Kirish holli');
+  if (ent && ent.bb[3] > FZF + 2) {
+    deskF = { vert: true, face: ent.bb[2] - cell, inward: -1 };
+    desk = (FZF + 0.8 + ent.bb[3] - cell) / 2;
+    feature = cands.find(q => rightWall(q) === 0) || feature;
+  }
   // the reception is in the entrance hall, opposite the lifts (never out in the other stair hall)
-  if (plan.key === '1') for (const f of cands.filter(q => byId.get(q.id)?.name === 'Kirish holli').sort((p, q) => rightWall(p) - rightWall(q) || q.area - p.area || q.len - p.len)) { const c = deskSpot(f); if (c != null) { feature = f; desk = c; break; } }
+  if (plan.key === '1' && desk == null) for (const f of cands.filter(q => byId.get(q.id)?.name === 'Kirish holli').sort((p, q) => rightWall(p) - rightWall(q) || q.area - p.area || q.len - p.len)) { const c = deskSpot(f); if (c != null) { feature = f; desk = c; break; } }
   // the hall stops at the glass in the wing's line, too shallow for the full counter: a slim one on the east wall, between the two lift doors
   let slim = false;
   if (plan.key === '1' && desk == null) { const f = cands.find(q => rightWall(q) === 0); if (f) { feature = f; desk = 4.9; slim = true; } }
   if (feature && plan.key === '1') {                    // logo wall: only in the ground-floor lobby
     const { vert, face, inward, A0, A1, top } = feature;
     let mid = (A0 + A1) / 2;
-    const add = (s, e2, y0, y1, col, mat, d0, d1) => vert ? shell.add(Math.min(face + inward * d0, face + inward * d1), Math.max(face + inward * d0, face + inward * d1), y0, y1, s, e2, col, mat) : shell.add(s, e2, y0, y1, Math.min(face + inward * d0, face + inward * d1), Math.max(face + inward * d0, face + inward * d1), col, mat);
+    const frame = ({ vert, face, inward }) => (s, e2, y0, y1, col, mat, d0, d1) => vert ? shell.add(Math.min(face + inward * d0, face + inward * d1), Math.max(face + inward * d0, face + inward * d1), y0, y1, s, e2, col, mat) : shell.add(s, e2, y0, y1, Math.min(face + inward * d0, face + inward * d1), Math.max(face + inward * d0, face + inward * d1), col, mat);
+    let add = frame(feature);
+    const logoAdd = add, logoMid = mid;
     if (desk != null) {
       mid = desk;
-      const o = slim ? 0.9 : 0, L = slim ? 0.9 : 1.5;                                  // closer to the wall and shorter when slim
+      if (deskF) add = frame(deskF);
+      const { vert, face, inward } = deskF || feature;
+      const o = slim ? 0.9 : 0, L = slim ? 0.9 : deskF ? 1.3 : 1.5;                                // closer to the wall and shorter when slim
       add(mid - L, mid + L, 0, 0.1, '#2F3338', 'gloss', 1.42 - o, 1.88 - o);            // recessed plinth
       add(mid - L, mid + L, 0.1, 1.05, OAKP, 'veneer', 1.35 - o, 1.95 - o);              // oak counter
       add(mid - L - 0.02, mid + L + 0.02, 1.05, 1.1, COL.white, 'marble', 1.28 - o, 2.02 - o);   // marble top
@@ -2195,6 +2288,7 @@ function decorate(plan, shell, wallH) {
       }
       features.push({ type: 'reception', x: vert ? face + inward * (1.9 - o) : mid, z: vert ? mid : face + inward * (1.9 - o) });
     }
+    if (deskF) { add = logoAdd; mid = logoMid; }                                    // the logo on its own wall
     add(mid - 1.9, mid + 1.9, 0.1, top, STONEP, 'concrete', 0, 0.03);               // dark stone backdrop
     const [fx, fz] = vert ? [face + inward * 0.04, mid] : [mid, face + inward * 0.04];
     features.push({ type: 'logo', x: fx, z: fz, nx: vert ? inward : 0, nz: vert ? 0 : inward, w: 2.6, h: 1.55, y: 1.9 });   // the whole logo, stacked

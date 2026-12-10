@@ -196,6 +196,7 @@ export async function initMaket({ img, openImages }) {
     }
   };
   T.lobbyFront = canvasTex(ENT.x1 - ENT.x0, LOBBY_H, (g, w, h) => lobbyFace(g, w, h, true));
+  T.lobbySide = canvasTex(ENT.z1 - ZWF, LOBBY_H, (g, w, h) => lobbyFace(g, w, h, false));
   T.towerSide = canvasTex(D, FH, (g, w, h) => drawWindows(g, w, h, even(w, 4)));
   // east wall of the tower over the main block: on the 9th floor one window onto the front terrace (u runs from the
   // street face back), on the 10th a plain wall, as on the sheets
@@ -331,6 +332,27 @@ export async function initMaket({ img, openImages }) {
     }, { px: 420 });
     T.ceramic = ceramic([226, 216, 200], '#BDB3A4');
     T.ceramicT = ceramic([206, 202, 196], '#9F9A93');
+    // silk plaster for the office walls: smooth warm ivory, soft clouding, and a barely visible ogee lattice
+    T.silk = canvasTex(1.2, 1.2, (g, w, h) => {
+      g.fillStyle = '#F8F2E8'; g.fillRect(0, 0, w, h);
+      for (let k = 0; k < 110; k++) {                 // soft clouds, like trowelled plaster: warm, very low contrast
+        const x = Math.random() * w, y = Math.random() * h, r = 0.1 + Math.random() * 0.25;
+        const gr = g.createRadialGradient(x, y, 0, x, y, r), a = 0.012 + Math.random() * 0.014, light = Math.random() < 0.55;
+        gr.addColorStop(0, light ? `rgba(255,252,246,${a})` : `rgba(222,204,176,${a})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) { g.save(); g.translate(ox, oy); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); g.restore(); }
+      }
+      g.strokeStyle = 'rgba(184,150,96,0.22)'; g.lineWidth = 0.0045;   // the ogee: two curves per cell, tiled seamlessly
+      const cw = 0.3, ch = 0.4;
+      for (let x = -cw; x <= w + cw; x += cw) for (let y = -ch; y <= h + ch; y += ch) {
+        g.beginPath(); g.moveTo(x, y);
+        g.bezierCurveTo(x + cw * 0.5, y + ch * 0.15, x - cw * 0.0, y + ch * 0.35, x + cw * 0.5, y + ch * 0.5);
+        g.bezierCurveTo(x + cw * 1.0, y + ch * 0.65, x + cw * 0.5, y + ch * 0.85, x + cw, y + ch);
+        g.moveTo(x + cw, y);
+        g.bezierCurveTo(x + cw * 0.5, y + ch * 0.15, x + cw * 1.0, y + ch * 0.35, x + cw * 0.5, y + ch * 0.5);
+        g.bezierCurveTo(x, y + ch * 0.65, x + cw * 0.5, y + ch * 0.85, x, y + ch);
+        g.stroke();
+      }
+    }, { px: 300 });
     T.cgrid = canvasTex(1, 1, (g, w, h) => {
       g.fillStyle = '#0B0C0E'; g.fillRect(0, 0, w, h);
       g.strokeStyle = '#3A3E44'; g.lineWidth = 0.012;
@@ -422,7 +444,7 @@ export async function initMaket({ img, openImages }) {
     glass9s: facade(T.glass9s),
     chiller: facade(T.chiller), chillerEnd: facade(T.chillerEnd), chillerTop: std({ color: '#4A5056' }),
     fan: std({ color: '#2C3136' }),
-    lobbyFront: facade(T.lobbyFront),
+    lobbyFront: facade(T.lobbyFront), lobbySide: facade(T.lobbySide),
     shopR: facade(T.shopR), shopEs: facade(T.shopEs), banner: facade(T.banner), bannerTop: std({ color: '#25292D', roughness: 0.8 }), shopE: facade(T.shopE), paving: std({ color: '#D8D4CB' }),
   };
 
@@ -466,8 +488,10 @@ export async function initMaket({ img, openImages }) {
     // shop names raised on the front edge of the canopy
     g.add(box(ENT.x1, LG.x1, LOBBY_H + 0.25, LOBBY_H + 0.7, ZF + 2.0, ZF + 2.2, faces(M.bannerTop, M.bannerTop, M.banner, M.bannerTop, M.bannerTop)));
     g.add(box(X0, XW, 0, FH1, ZW1, ZWF, faces(M.white, M.wingSide, M.wingFront, M.white)));
-    // entrance: the glass and doors stand in the line of the wing; only the long roof comes out over the pavement
-    g.add(box(ENT.x0, ENT.x1, 0, LOBBY_H, ZWF, ZWF + 0.08, faces(M.white, M.white, M.lobbyFront, M.white)));
+    // entrance hall: a glass box 3.3 m out of the wing under the long roof (glass front with the double door, glass sides)
+    g.add(box(ENT.x0, ENT.x1, 0, LOBBY_H, ENT.z1 - 0.08, ENT.z1, faces(M.white, M.white, M.lobbyFront, M.white)));
+    g.add(box(ENT.x0, ENT.x0 + 0.08, 0, LOBBY_H, ZWF, ENT.z1 - 0.08, faces(M.lobbySide, M.lobbySide, M.white, M.white)));
+    g.add(box(ENT.x1 - 0.08, ENT.x1, 0, LOBBY_H, ZWF, ENT.z1 - 0.08, faces(M.lobbySide, M.lobbySide, M.white, M.white)));
     g.add(box(ENT.x0, ENT.x1, 0, 0.04, ZWF, ENT.z1, M.paving));
     g.add(box(ENT.x0 - 0.25, ENT.x1 + 0.25, LOBBY_H, LOBBY_H + 0.25, ENT.z0, ENT.z1 + 0.35, CAN));
     // logistics hall and the stair box beside it
@@ -659,6 +683,9 @@ export async function initMaket({ img, openImages }) {
     } else if (key === 'veneer') {              // light oak veneer of the corridor render
       const t = T.veneer.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 1.2, 1 / 2.4); t.needsUpdate = true;
       m = lambert({ vertexColors: true, map: t, roughness: 0.6 });
+    } else if (key === 'silk') {                // silk plaster, world-space uv in metres
+      const t = T.silk.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 1.2, 1 / 1.2); t.needsUpdate = true;
+      m = lambert({ vertexColors: true, map: t });
     } else if (key === 'cgrid') {               // black open-cell grid ceiling
       const t = T.cgrid.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 1); t.needsUpdate = true;
       m = lambert({ vertexColors: true, map: t, roughness: 0.85, side: THREE.DoubleSide });
@@ -1348,7 +1375,8 @@ export async function initMaket({ img, openImages }) {
     walking = false; W.path = null; W.keys.clear(); marker.visible = false; stairUi.hidden = true; W.stairs = null; liftUi.hidden = true; W.lift = null;
     camera.fov = 32; camera.near = 1; camera.updateProjectionMatrix();
     cuts[W.n].ceiling.visible = false;
-    cuts.forEach(c => (c.doors || []).forEach(d => { d.open = 0; setDoor(d); }));       // every door shut again
+    cuts.forEach(c => (c.doors || []).forEach(d => { d.open = 0; d.want = false; setDoor(d); }));       // every door shut again
+    doorUi.hidden = true;
     maketEl.classList.remove('walking'); walkUi.hidden = true;
     renderer.domElement.style.touchAction = 'pan-y'; renderer.domElement.style.cursor = '';
     camera.position.copy(W.saved.pos); controls.target.copy(W.saved.target); camera.lookAt(controls.target);
@@ -1410,23 +1438,66 @@ export async function initMaket({ img, openImages }) {
     const a = d.open * Math.PI / 2 * 0.95, dx = d.ax * Math.cos(a) + d.nx * Math.sin(a), dz = d.az * Math.cos(a) + d.nz * Math.sin(a);
     d.pivot.rotation.y = Math.atan2(-dz, dx);
   }
-  // a door opens while you are within reach of it and swings shut behind you
-  function updateDoors(dt) {
-    let moving = false;
-    // only the nearest door within reach opens (both leaves of a double door), so neighbouring doors never collide
-    let near = null, best = 1e9;
+  // doors open and shut by hand: F (or the on-screen button) for the door in reach you face, or a click on its leaf.
+  // Walking into a shut doorway pushes it open, so nobody passes through a closed leaf.
+  const DOOR_REACH = 2.2, doorUi = $('#doorUi'), doorUiText = doorUi.querySelector('span');
+  const doorGroup = d => (cuts[W.n]?.doors || []).filter(e => !e.fixed && (e === d || (d.pair != null && e.pair === d.pair)));
+  function toggleDoor(d, open = !d.want) {
+    for (const e of doorGroup(d)) e.want = open;
+    doorSound(open, d.kind);
+    request();
+  }
+  function doorInReach() {
+    const fx = -Math.sin(W.yaw), fz = -Math.cos(W.yaw);
+    let best = null, bs = 1e9;
     for (const d of cuts[W.n]?.doors || []) {
       if (d.fixed) continue;
-      const dist = Math.hypot(W.x - d.cx, W.z - d.cz);
-      if (dist < (d.kind === 'glass' ? 2.2 : 1.7) && dist < best) { best = dist; near = d; }
+      const dx = d.cx - W.x, dz = d.cz - W.z, dist = Math.hypot(dx, dz);
+      if (dist > DOOR_REACH) continue;
+      const score = dist - (dx * fx + dz * fz) / (dist || 1) * 0.9;   // the one in front of you before the one behind
+      if (score < bs) { bs = score; best = d; }
     }
+    return best;
+  }
+  doorUi.addEventListener('click', () => { const d = doorInReach(); if (d) toggleDoor(d); });
+  function updateDoors(dt) {
+    let moving = false;
+    for (const d of cuts[W.n]?.doors || []) if (!d.fixed && !d.want && Math.hypot(W.x - d.cx, W.z - d.cz) < 0.8) toggleDoor(d, true);
     cuts.forEach((c, n) => {
       for (const d of c.doors || []) {
-        const want = !d.fixed && n === W.n && near && (d === near || (d.pair != null && d.pair === near.pair)) ? 1 : 0;
-        if (d.open !== want) { d.open = want > d.open ? Math.min(1, d.open + dt * 2.2) : Math.max(0, d.open - dt * 1.4); setDoor(d); moving = true; }
+        const want = !d.fixed && n === W.n && d.want ? 1 : 0;
+        if (d.open !== want) { d.open = want > d.open ? Math.min(1, d.open + dt * 1.6) : Math.max(0, d.open - dt * 1.8); setDoor(d); moving = true; }
       }
     });
+    const near = !W.lift && doorInReach();
+    doorUi.hidden = !near;
+    if (near) doorUiText.textContent = near.want ? 'Eshikni yopish' : 'Eshikni ochish';
     return moving;
+  }
+  // door sounds, made on the spot with Web Audio (no files): the latch, the swing of the leaf, the soft thud of it closing
+  let actx = null;
+  function doorSound(open, kind) {
+    try {
+      actx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime, out = actx.createGain(); out.gain.value = 0.55; out.connect(actx.destination);
+      const noise = (dur) => { const b = actx.createBuffer(1, Math.ceil(actx.sampleRate * dur), actx.sampleRate), ch = b.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1; const s = actx.createBufferSource(); s.buffer = b; return s; };
+      const burst = (at, dur, freq, q, gain, type = 'bandpass') => {
+        const s = noise(dur), f = actx.createBiquadFilter(), g = actx.createGain();
+        f.type = type; f.frequency.value = freq; f.Q.value = q;
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(gain, at + Math.min(0.01, dur / 4)); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        s.connect(f).connect(g).connect(out); s.start(at); s.stop(at + dur + 0.02);
+      };
+      const glass = kind === 'glass';
+      if (open) {
+        burst(t, 0.05, 2600, 6, 0.5); burst(t + 0.06, 0.04, 1700, 8, 0.35);            // the handle and the latch
+        burst(t + 0.1, 0.55, glass ? 1400 : 700, 0.8, 0.07);                             // the air of the swing
+      } else {
+        burst(t, 0.45, glass ? 1300 : 650, 0.8, 0.06);
+        burst(t + 0.42, 0.16, glass ? 900 : 140, 1.2, glass ? 0.25 : 0.9, glass ? 'bandpass' : 'lowpass');   // the leaf meets the frame
+        burst(t + 0.44, 0.04, 2400, 7, 0.4);                                             // the latch clicks in
+      }
+    } catch (e) { /* no audio: the doors still move */ }
   }
   function updateLifts(dt) {
     const lifts = cuts[W.n].lifts || []; let moving = false, inside = null;
@@ -1585,6 +1656,7 @@ export async function initMaket({ img, openImages }) {
     if (!walking) return;
     const key = e.key.toLowerCase();
     if (key === 'escape') { exitWalk(); return; }
+    if ((key === 'f' || e.code === 'KeyF') && !e.repeat) { const d = doorInReach(); if (d) { e.preventDefault(); toggleDoor(d); } return; }
     if (WALK_KEYS.has(key)) { e.preventDefault(); W.keys.add(key); request(); }
   });
   addEventListener('keyup', e => W.keys.delete(e.key.toLowerCase()));
@@ -1677,6 +1749,16 @@ export async function initMaket({ img, openImages }) {
     if (walking) {
       look = null; renderer.domElement.style.cursor = 'grab';
       if (moved > 6) return;
+      // a click on a door leaf (or its handle) within a few metres opens or shuts it
+      {
+        setRay(e.clientX, e.clientY);
+        const doors = (cuts[W.n]?.doors || []).filter(d => !d.fixed);
+        const hit = ray.intersectObjects(doors.map(d => d.pivot), true)[0];
+        if (hit && hit.distance < 4.5) {
+          const d = doors.find(d => { for (let o = hit.object; o; o = o.parent) if (o === d.pivot) return true; return false; });
+          if (d) { toggleDoor(d); return; }
+        }
+      }
       let p = floorPoint(e.clientX, e.clientY, W.n);
       if (!p || p.distanceTo(camera.position) > 30) return;
       // the steps rise above the floor plane: also try a plane 0.8 m up
@@ -1784,5 +1866,5 @@ export async function initMaket({ img, openImages }) {
   // testing hooks: set an orbit view, grab a still
   const view = (theta, phi, r, ty = 15, tx = 0) => { if (camTw) { camTw.dead = true; camTw = null; } controls.target.set(tx, ty, 0); camera.position.setFromSpherical(new THREE.Spherical(r, phi, theta)).add(controls.target); camera.lookAt(controls.target); request(); };
   const snap = (q = 0.82) => { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', q); };
-  window.__op = { select, selectRoom, enterWalk, exitWalk, changeFloor, view, snap, walkTo, sim: sec => { frame(performance.now() + 5000); for (let t = 0; t < sec; t += 0.05) if (walking) walkStep(0.05); }, look: (yaw, pitch = 0) => { W.yaw = yaw; W.pitch = pitch; request(); }, walkState: () => ({ ...W, plan: undefined }), rooms: n => pickRooms(n), get selected() { return selected; }, get walking() { return walking; } };
+  window.__op = { scene, building, env, select, selectRoom, enterWalk, exitWalk, changeFloor, view, snap, walkTo, sim: sec => { frame(performance.now() + 5000); for (let t = 0; t < sec; t += 0.05) if (walking) walkStep(0.05); }, look: (yaw, pitch = 0) => { W.yaw = yaw; W.pitch = pitch; request(); }, walkState: () => ({ ...W, plan: undefined }), rooms: n => pickRooms(n), get selected() { return selected; }, get walking() { return walking; } };
 }
