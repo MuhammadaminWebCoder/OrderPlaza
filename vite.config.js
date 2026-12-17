@@ -1,3 +1,5 @@
+import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -5,9 +7,22 @@ import react from '@vitejs/plugin-react';
 // Built code goes to dist/static so it never mixes with the renders, videos and models in public/assets.
 // Port: 8765, or whatever PORT says when that one is taken.
 const port = Number(process.env.PORT) || 8765;
+
+// The Blender model (blender/3d) is a second page. Its models and sky are loaded by name at run time, so the build
+// does not see them: they are copied next to the page as they are.
+const real3d = {
+  name: 'real3d-files',
+  apply: 'build',
+  writeBundle({ dir }) {
+    const from = resolve('blender/3d'), to = resolve(dir, 'blender/3d');
+    mkdirSync(to, { recursive: true });
+    for (const f of readdirSync(from)) if (/\.(glb|hdr)$/.test(f)) copyFileSync(resolve(from, f), resolve(to, f));
+  },
+};
+
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), real3d],
   server: { port },
   preview: { port },
   build: {
@@ -15,9 +30,11 @@ export default defineConfig({
     target: 'es2020',
     chunkSizeWarningLimit: 900,
     rollupOptions: {
+      input: { index: resolve('index.html'), real3d: resolve('blender/3d/index.html') },
       output: {
-        // three.js in its own long-cached chunk; it is only fetched when the 3D maket comes into view
-        manualChunks: id => (id.includes('node_modules/three') ? 'three' : undefined),
+        // three.js in its own long-cached chunk; it is only fetched when the 3D maket comes into view. The add-ons
+        // that only the Blender page uses stay with that page
+        manualChunks: id => (/node_modules[\\/]three[\\/]build/.test(id) ? 'three' : undefined),
       },
     },
   },
