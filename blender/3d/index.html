@@ -427,8 +427,13 @@ async function uploadTextures(root) {
 }
 const bar = document.querySelector('#bar i'), pct = document.getElementById('pct');
 const MB = b => (b / 1048576).toFixed(0);
+// How much of a model has arrived. A server that compresses the files (Vercel) does not say how big they are, so the
+// sizes come from the build (vite.config.js)
+const SIZES = __REAL3D_SIZES__;
+const share = (file, e) => { const total = SIZES[file] || e.total; return total ? { p: Math.min(100, Math.round(e.loaded / total * 100)), total } : null; };
 new GLTFLoader().load('scene.glb', g => buildScene(g).catch(err => { console.error(err); document.querySelector('#load div').textContent = 'Xato: ' + err.message; }), e => {
-  if (e.total) { const p = Math.round(e.loaded / e.total * 100); bar.style.width = p + '%'; pct.textContent = p + '%'; lstat(MB(e.loaded) + ' / ' + MB(e.total) + ' MB'); }
+  const s = share('scene.glb', e);
+  if (s) { const p = s.p; bar.style.width = p + '%'; pct.textContent = p + '%'; lstat(MB(e.loaded) + ' / ' + MB(s.total) + ' MB'); }
 }, err => { document.querySelector('#load div').textContent = 'Xato: ' + err.message; });
 async function buildScene(g) {
   lstat('Bino va shahar tayyorlanmoqda…'); await breathe();
@@ -598,7 +603,8 @@ function loadInteriors() {
   const badge = document.getElementById('ibadge'), btext = document.getElementById('ibtext');
   badge.style.display = 'flex';
   new GLTFLoader().load('interiors.glb', g => buildInteriors(g).catch(err => { console.error(err); btext.textContent = 'Qavatlar ichini yuklab boʻlmadi'; }), e => {
-    if (e.total) btext.textContent = 'Qavatlar ichi yuklanmoqda… ' + Math.round(e.loaded / e.total * 100) + '%';
+    const s = share('interiors.glb', e);
+    if (s) btext.textContent = 'Qavatlar ichi yuklanmoqda… ' + s.p + '%';
   }, err => { btext.textContent = 'Qavatlar ichini yuklab boʻlmadi'; });
   async function buildInteriors(g) {
     btext.textContent = 'Qavatlar ichi tayyorlanmoqda…'; await breathe();

@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -20,9 +20,13 @@ const real3d = {
   },
 };
 
+// their sizes, for the page's loading bar
+const real3dSizes = Object.fromEntries(['scene.glb', 'interiors.glb'].map(f => [f, statSync(resolve('blender/3d', f)).size]));
+
 export default defineConfig({
   base: './',
   plugins: [react(), real3d],
+  define: { __REAL3D_SIZES__: JSON.stringify(real3dSizes) },
   server: { port },
   preview: { port },
   build: {
